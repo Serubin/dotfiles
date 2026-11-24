@@ -7,395 +7,265 @@ description: Describe a git or jj change OR draft a GitHub PR title/description,
 
 # Commit Skill
 
-Describe a change with a message that conforms to the bundled style guide,
-[`references/style-commits.md`](references/style-commits.md). The same guide governs **commit
-messages and PR descriptions** — same audience, same rules. The point of this skill is to
-**stop AI commit/PR anti-patterns at the source**: fabricated "why"s, section ceremony, tours
-of the diff, and verification theater.
+Write a commit message or PR description that a reviewer today and an on-call engineer in
+three years can both use. The point is to **stop AI commit anti-patterns at the source**:
+fabricated "why"s, section ceremony, tours of the diff, and verification theater.
 
-**Defer to the repo.** If the current repo ships its own commit-style guide (e.g.
-`docs/style-commits.md`, `CONTRIBUTING.md`) or a `.github/pull_request_template.md`, read it
-and let it win over the bundled guide on any conflict — repo conventions (ticket format,
-scopes, required sections) take precedence. The bundled guide is the default when the repo
-says nothing.
+The rules card below is everything you need to draft. The full guide,
+[`references/style-commits.md`](references/style-commits.md), is for the review agent in
+Step 4. Read it yourself only when the card doesn't settle a question: a **Detailed**-tier
+body, a performance claim, or a lint or review finding the card doesn't explain.
 
-**Voice.** If `~/.claude/style-voice.md` exists, read it: it describes how the user actually
-writes, and it governs the *prose* inside the body and the PR description — sentence shape,
-how they hedge, ask and concede, and the tells that mark a draft as not theirs. It does not
-govern structure. Subject format, sections, budgets and the ticket line stay with the commit
-style guide above. If the file is absent, skip this and change nothing else.
+`~/.claude/style-voice.md` does **not** apply here. That file scopes itself out of commit
+messages, and its ban on `##` headings would contradict `## Why`. Don't read it for this skill.
 
-## Modes
+**Mode.** Commit mode (the default) describes the staged change. PR mode writes a PR title and
+body. Pick the mode from the user's ask, and ask if it's unclear.
 
-Pick the mode from the user's ask. If ambiguous, ask.
+**Defer to the repo.** A repo guide that `git-ctx` lists wins over this card on any conflict:
+ticket format, scopes, required sections. Read only the guides it lists. Skip a
+`CONTRIBUTING.md` marked `(no commit rules)`. Read a `pr-template:` only in PR mode.
 
-| Mode | What you're producing | Source of truth for the diff |
-|---|---|---|
-| **commit** (default) | Subject + body for the *current* staged git diff or jj working-copy change | Diff from the resolved base to the change being described — see "Resolve the base ref" |
-| **pr** | PR title + body for the current branch's PR (existing or new) | `git diff $(resolve_base)...HEAD` — see "Resolve the base ref" |
+## Step 0 — One call for context
 
-The steps below are shared. Notes labelled **(pr)** apply only to PR mode, **(followup)** to
-follow-up commits, and **(lead)** to lead commits or PRs.
+```bash
+git-ctx commit            # or: git-ctx pr   |   git-ctx commit --amend   |   git-ctx commit -- <path>...
+```
 
-### Resolve the base ref
+In a jj repo (`.jj/` present), skip `git-ctx` and follow
+[`references/base-ref.md`](references/base-ref.md).
 
-The base is the comparison point for both the diff to describe and the lead-vs-follow-up
-classification.
+This one call prints:
 
-For **commit** mode, walk back from `HEAD` (git) / `@` (jj) along ancestors and stop at the
-**first** match. Whichever stops you first is the base:
+- branch, status, and recent commits;
+- the repo's commit guides, `commitlint.*` config, spr, and the commit-msg hook;
+- the last 8 trunk subjects, which show the repo's scopes and conventions;
+- the **base** and **kind** (`lead` / `followup`);
+- the staged diff against that base.
 
-1. A **substantive** commit on this line of work — subject does **not** start with `fixup:` /
-   `cleanup:` / `review-response:`. When a repo squash-merges PRs, these prefixes collapse
-   into their parent, so the change being described is measured against the last *real*
-   commit, not against an in-progress fixup chain. → **follow-up** of that commit.
-2. The tip of the **closest ancestor branch / bookmark** that isn't the current one (a
-   stacked-PR parent, an unmerged feature branch you forked from, etc.). → **lead** on top of
-   that branch.
-3. The **merge-base with the trunk** (`origin/main` in git, `trunk()` in jj). → **lead**.
+**(pr)** `git-ctx pr` also prints the existing PR's title and body, and the branch's commits.
+Don't re-run `git status` / `git log` / `git diff` / `gh pr view` to get the same facts.
 
-Don't shell out to `gh` for this; local refs are enough. If the user is doing stacked work and
-the local resolution is wrong, they'll tell you.
+The diff is capped at 400 lines, with lockfiles left out of the body. Over the cap you get the
+stat only. Pass the paths you need in one call (`git-ctx commit -- a.py b.py`), or use
+`--full`. If you wrote the change in this session, the stat is often enough.
 
-To enumerate candidates, list ancestors of `HEAD` / `@-` not yet in the trunk with their
-refs/bookmarks and subject lines — e.g. `git log --decorate --oneline $(git merge-base HEAD origin/main)..HEAD~`
-for git, or `jj log -r 'ancestors(@-) & ~ancestors(trunk())' --no-graph -T 'change_id.shortest() ++ " [" ++ bookmarks ++ "] " ++ description.first_line() ++ "\n"'`
-for jj. Walk newest first; the first row matching any criterion above is the base.
+If `git-ctx` is missing, follow [`references/base-ref.md`](references/base-ref.md) by hand.
 
-For **pr** mode, the base is the PR's `baseRefName`, which is **not always `origin/main`** in
-stacked-PR workflows (graphite, ghstack, spr, `gh pr create --base <other-branch>`):
+Stop and tell the user if nothing is staged (commit mode), or if the branch is at its base
+(pr mode). **(pr)** Read [`references/pr-mode.md`](references/pr-mode.md) now.
 
-1. `gh pr view --json baseRefName --jq .baseRefName` for the current branch. If it returns a
-   ref, that is the base.
-2. No PR exists → fall back to `origin/main`.
+## Step 1 — Mine the session, then ask only for what's missing
 
-The other PR-mode `gh` call this skill uses (reading the existing PR title/body in "Before you
-draft anything") is also fine — PR mode is user-initiated. Outside PR mode and the stacked-PR
-coordination at the end of a PR body, **do not invoke `gh pr *`** unless the user explicitly
-asks.
+Scan the conversation for:
 
-### Lead vs follow-up: workflow detection
+- the real **why**: the user's own words about the problem ("we keep getting paged when X"),
+  which you can quote almost verbatim;
+{{- if $ticketRequired }}
+- a **ticket** link or key;
+{{- end }}
+- the **scope**: match the trunk subjects `git-ctx` printed.
 
-The base resolution above answers this implicitly. Case 1 (base is a substantive commit on
-this line of work) → **follow-up** of that commit. Cases 2–3 (base is a branch/bookmark tip or
-trunk) → **lead**.
-
-The style guide's "Commits within a PR" section is authoritative on what each variant should
-look like (including the `review-response:` / `fixup:` / `cleanup:` prefixes). False positives
-toward "lead" (real follow-up → flagged as lead → full review) are cheap, so when in doubt,
-treat as lead.
-
-## Before you draft anything
-
-1. **Read the bundled `references/style-commits.md` in full this turn** (plus the repo's own
-   guide if it has one — see "Defer to the repo", and `~/.claude/style-voice.md` if that
-   exists). It's short. Going from memory will get you a draft that fails the lint in Step 4
-   and the self-review in Step 5.
-2. **Detect the VCS.** `.jj/` present → Jujutsu; otherwise → git. See Step 6 for the exact
-   apply commands — always pass the message via a file (`git commit -F file`,
-   `jj describe --stdin < file`, `gh ... --body-file file`), never via shell-escaped `-m`
-   strings or heredocs.
-3. **Look at the diff.** Use the resolved base. Commit mode: `git diff <base>` (git — includes
-   staged and unstaged work) or `jj diff -r '<base>..@'` (jj). When the base walked back
-   through a `fixup:` / `cleanup:` chain, this diff naturally includes those squash-away
-   commits along with the current staged / working-copy changes. **(pr)** PR mode: the base is
-   the PR's `baseRefName`, *not* always `origin/main`. Run
-   `git diff $(git merge-base HEAD <base>)...HEAD` plus
-   `git log --oneline $(git merge-base HEAD <base>)..HEAD` to see the commits the PR bundles.
-   The size and nature of the diff caps the size of the description — see Step 3.
-
-If nothing is staged / the working copy is empty / the branch is at the base (PR mode), stop
-and tell the user.
-
-**(pr)** If a PR already exists for the branch (`gh pr view --json number,title,body` doesn't
-error), read its current title and body before drafting. The user may want to refine the
-existing one, not start from scratch.
-
-## Step 1 — Mine the session first
-
-Before asking the user anything, scan the conversation so far for:
-
-- **A real "why"** — did the user explain motivation earlier ("we keep getting paged when X",
-  "legal flagged Y", "this was blocking the Z migration")? That is your *Why*. Quote it almost
-  verbatim.
-- **A ticket link or key** — was one mentioned, pasted, or implied?
-- **A scope** — what subdirectory / project / component does this change touch?
-
-Only ask for what you couldn't find.
-
-## Step 2 — Gather missing inputs
-
-Use `AskUserQuestion` to collect what's still missing. Keep questions short and only ask what
-you need.
-
-**Subject line** — `<type>(<scope>): <imperative sentence-case summary>`, ≤ 70 chars — aim for
-61 where the repo squash-merges, since GitHub appends ` (#NNNNN)` on merge — and no period.
-Concrete summaries only. "fix bug" / "update X" / "various changes" are rejected by the linter
-in Step 4; spend the effort up front.
-
-**(followup)** Subject is the only required input — the lead commit already carries the
-{{ if $ticketRequired }}ticket and the {{ end }}why. The style guide's "Commits within a PR" section defines the preferred prefixes;
-offer the user one when it fits:
-
-- `review-response: <what>` — addressing review feedback
-- `fixup: <what>` — small fix to an earlier commit on this branch
-- `cleanup: <what>` — incidental polish
-
-Conventional Commits (`fix(scope): …`) is still fine when the follow-up is a self-contained
-logical change. Add a body only if the change is non-trivial. Skip to Step 4.
-
-**(lead / pr)** The rest of Step 2 applies:
+Ask with `AskUserQuestion` only for what you couldn't find. If the change isn't a self-evident
+chore (dep bump, formatting, generated files) and you have no why, **ask**. A made-up why is
+the failure this skill exists to prevent.
 
 {{ if $ticketRequired -}}
-**Ticket line** — required. The bundled guide uses a `Jira:` line; a repo may use a different
-convention (`Refs:`, `Closes #`, an issue URL) — follow the repo's. Acceptable forms for the
-default:
-
-- `Jira: <ticket URL>`
-- `Jira: This commit only touches documentation` (or another non-production justification)
-- `Jira: TODO` — placeholder only, must be replaced before the PR opens
-
-If the user hasn't supplied a ticket, ask. **Do not invent a ticket key.** Offer the `TODO`
-placeholder as a fallback.
+**Ticket line:** required, as the first body line. The default is `Jira: <URL>`; use the
+repo's form (`Refs:`, `Closes #`) if it has one. `Jira: This commit only touches
+documentation` (or another non-production reason) is fine. So is `Jira: TODO`, but only as a
+placeholder that must be replaced before the PR opens. **Never invent a ticket key.**
 {{- else -}}
-**Ticket line** — not used on this machine. Don't ask for a ticket, don't add a `Jira:` /
-`Refs:` line, and don't treat a missing one as a defect. (Exception: if the current repo's own
-guide or its commit history clearly uses ticket references, defer to the repo and include one.)
+**No ticket line** on this machine. Don't ask for one, and don't add a `Jira:` / `Refs:` line,
+unless the repo's guide or its trunk subjects clearly use them.
 {{- end }}
 
-**The "why"** — if session mining didn't surface one and the change isn't a self-evident chore
-(dep bump, formatting, generated-file update), **ask the user**. A made-up why that paraphrases
-the *what* ("This change improves the loader by adding retries") is the exact failure mode this
-skill exists to prevent. Better to ask one short question than to fabricate.
+**(followup)** The lead commit already carries the {{ if $ticketRequired }}ticket and
+{{ end }}why. Offer the user one of these prefixes when it fits:
 
-## Step 3 — Draft proportional to the diff
+- `review-response: <what>`
+- `fixup: <what>`
+- `cleanup: <what>`
 
-Pick the size by reviewer risk, not LOC:
+With one of these prefixes, the subject is the only required input. Add a body only if the
+change is non-trivial. A follow-up in Conventional Commits form (`fix(scope): …`) is fine for a
+self-contained change, but the linter treats it as a lead: it needs a body{{ if $ticketRequired }}
+and a ticket line{{ end }}. Do Steps 2 and 3, then skip Step 4.
 
-| Diff shape | Tier | Budget | Sections |
+## Rules card
+
+**Subject.** `<type>(<scope>): <Imperative sentence-case summary>`, with no trailing period.
+The scope is optional if the repo doesn't use scopes; never invent one.
+
+- Types: `feat`, `fix`, `refactor`, `perf`, `test`, `docs`, `chore`, `build`.
+- Length: ≤ 70 characters. Aim for ≤ 61 where the repo squash-merges, because GitHub appends
+  ` (#NNNNN)`.
+- Be concrete. Write "Fix ingest dropping rows when event_id is null", not "fix bug" or
+  "update X".
+
+**Body.** It opens with the **effect**: what is now different about the running system for
+users, callers, or the system.
+
+- Good: "Ingestion now retries transient upstream 5xx errors instead of dropping the batch."
+- Bad: "Wrapped fetchBatch in retry.Do."
+
+Chore, docs and refactor commits are the exception: there the implementation *is* the effect.
+
+**Tier.** Pick it once, before drafting, from reviewer risk, not lines of code:
+
+| Tier | When | Words | Sections |
 |---|---|---|---|
-| Docs / typo / one-line / mechanical rename / dep bump | **Brief** | ≤ 60 words | ≤ 1 — usually none. Subject + {{ if $ticketRequired }}ticket + {{ end }}one or two sentences. |
-| Behavior change with non-obvious tradeoff or evidence | **Medium** | ≤ 150 words | ≤ 2 — Why + one of {Verification, Implementation} if genuinely needed |
-| Schema-touching, cross-cutting, behavior-change-not-provable-in-CI | **Detailed** | ≤ 350 words | ≤ 4 — Why + Implementation + Verification (with links) + Risks if real |
+| `brief` (default) | The diff explains itself; the reader needs only the why | ≤ 60 | ≤ 1, usually none |
+| `medium` | A non-obvious tradeoff, a subtle invariant, or evidence the fix works | ≤ 150 | ≤ 2: Why + Verification or Implementation |
+| `detailed` | Not safely approvable from the diff alone: schema, cross-cutting, or proven only out of band | ≤ 350 | ≤ 4: Why, Implementation, Verification, Risks |
 
-A docs rewrite touching a hundred files is still **Brief**. A 20-line schema change can be
-**Detailed**. Size follows risk, not byte count.
+- A hundred-file docs rewrite is `brief`. A 20-line schema change can be `detailed`.
+- Fenced code and link targets don't count as words, so paste the real query instead of
+  paraphrasing it.
+- Over budget? **Cut.** Moving up a tier is a judgement about the diff, not about how much you
+  wrote.
 
-**Start at Brief and justify every step up.** The budgets are enforced in Step 4. When a draft
-busts its budget the fix is to cut, not to promote the commit a tier — promotion is for when
-the *reviewer's* need genuinely warrants it, which is a judgement about the diff, not about how
-much you happen to have written.
+**Sections are a menu.** Default to *Why* only. The menu is:
 
-Wide tables are a trap. Keep every table row on a single line: a row wrapped at 72 characters
-renders as literal pipes on GitHub, destroying the row. If a row can't fit, use prose. Long
-literals — dashboard URLs, image tags, S3 keys — are likewise exempt from the 72-char wrap;
-breaking a URL makes it unclickable. Give each one its own line.
+- **Why**: what was wrong before. It must name the prior problem; it is not the *what* with
+  "improves" glued on.
+- **Implementation**: alternatives you rejected, and why.
+- **Verification**: only what CI can't run, with a link or copy-pasteable commands the reader
+  can rerun.
+- **Risks**: only if they're real.
+- **Follow-ups**: with tickets.
+- **Notes for reviewer**: where to start reading.
 
-**Where the repo squash-merges, write the commit message as the thing GitHub will render.**
-Opening a PR pre-fills its title and description from the commit message, and a human massages
-the squash message only where needed — so the commit message *is* the PR body, and reviewers
-read it on GitHub. Two consequences: proof blocks past ~20 lines go inside
-`<details><summary>the claim it proves</summary>` (the linter warns as `V1`), and fenced code
-plus URL targets cost nothing against the word budget, so include the real query rather than
-paraphrasing it.
+**Format.**
 
-### If you quote a performance number, link the evidence
+- GitHub-flavored Markdown, with `##` headings.
+- Wrap prose at 72 characters. Never wrap a table row, a code line, or a long literal (URL,
+  image tag, S3 key). Put each literal on its own line.
+- Collapse a proof block over about 20 lines into
+  `<details><summary>the claim it proves</summary>`.
+- No PR-template headings in a commit body.
 
-A measurement with nowhere to check it asks the reviewer to take your word for it, and the
-number outlives the memory of where it came from. Anchor it with a metrics, logs, or
-job-history link carrying an **absolute UTC window**.
+**Performance numbers** need a link pinned to an **absolute UTC** window. Never use
+`now-6h`, and never an `@ <epoch>` inside the query. A CI benchmark needs no link; just say it
+came from CI.
+{{- if $work }}
+Generate links with the **metrics-query** skill's `scripts/promql-evidence.py` or the
+**elastic-query** skill's `scripts/es-evidence.py`, not by hand. A Spark history URL anchors a
+Spark job's numbers.
+{{- end }}
 
-**Never ship a relative window.** `from=now-6h` is correct for about as long as it takes to
-write the sentence; a reviewer opening it tomorrow sees an empty graph and concludes the claim
-was wrong. The linter errors on a relative window (`P1`), warns when a measurement has no
-anchor at all (`P4`), and warns on an `@ <epoch>` modifier (`P3`) — that pins evaluation inside
-the query and overrides the reader's time picker, so widening the range leaves the value
-stubbornly unchanged and the graph looks broken. If the number came from a CI benchmark, say
-so — that's checkable by re-running CI and needs no link.
-{{ if $work }}
-Don't hand-assemble these URLs at work — generate them. The **metrics-query** skill's
-`scripts/promql-evidence.py` (Grafana) and the **elastic-query** skill's `scripts/es-evidence.py`
-(Kibana) each emit the reproducible command and the matching link over the same fixed window,
-and refuse to hand you a link that opens on an empty view. A Spark history URL is the right
-anchor for a Spark job's runtime / shuffle / spill numbers.
-{{ end }}
-**Lead with the effect of the change** (what is now different about the running system), not
-the implementation. Exception: chore/refactor/docs commits where the implementation *is* the
-effect.
+**Never:**
 
-**Sections are a menu, not a checklist.** Default to *Why* only. The style guide lists possible
-sections — pick one only if the commit cannot be understood without it.
+- restate the diff (`git show` already does);
+- re-explain the project, or re-document docs you changed (point to them instead);
+- write "Tested locally" or "All tests pass";
+- use a preamble ("It's worth noting"), a closing summary, or an unverifiable absolute
+  ("ensures correctness");
+- narrate your own diligence;
+- hedge with "Note: …" (see Step 2);
+- add `Co-Authored-By:` or any "Generated with" line.
 
-**(pr)** When PRs squash-and-merge, the PR title and body **are** the eventual single commit
-message. Treat them at the same level as a lead commit body — not a tour of the branch's
-commits.
+## Step 2 — Draft, sanity-check, write the file once
 
-- **Do not aggregate the branch's commits into the PR body.** No `## Changes` lists, no
-  "Commit 1 did X, commit 2 did Y" recaps. The commits don't survive the merge; their messages
-  are scratch notes. The PR body (and lead commit) describes the merged result.
-- If the repo has a `.github/pull_request_template.md`, structure the body around its required
-  sections and fill them with real, effect-first content; strip the template's instruction
-  lines (`>` blockquote hints and `<!-- -->` comments). Still omit a section that would only
-  hold filler — don't invent content to satisfy a heading.
-- If this PR builds on another, add `---\nStacked PR:\n\n- #<num>` (or `Builds on #<num>`) at
-  the end of the body, not the title.
-- The PR title follows commit-subject rules: Conventional Commits, imperative sentence case,
-  ≤ 70 chars, no period.
-- If a single lead commit on the branch already has a style-guide-adherent message, the PR body
-  can be that message (minus the subject line, which goes in the title field). For multi-commit
-  branches, draft the PR body fresh against the merged diff — don't mechanically concatenate
-  commit messages.
+If the diff looks **wrong, half-finished, or inconsistent**, stop and ask the user with
+`AskUserQuestion`. Don't hedge in the message. Signals:
 
-## Sanity-check the diff before you finalize (all modes)
+- a reference to a file or symbol you can't confirm exists;
+- a removed symbol that is still referenced;
+- a leftover `TODO`, or an unused import;
+- a rename that changed content.
 
-While drafting, if any part of the change looks **wrong, half-finished, or inconsistent** —
-not a deliberate caveat — **stop and ask the user** (`AskUserQuestion`) instead of writing a
-hedged "Note: …" into the message. Signals:
+A deliberate, understood caveat (say, "the server half ships separately") just goes in the
+body.
 
-- a config/manifest references a file, path, or symbol that isn't part of this change and you
-  can't confirm exists;
-- a symbol was removed but still appears referenced elsewhere in the diff or repo;
-- the change looks unfinished — a leftover `TODO`, an empty body where logic was expected, an
-  import added but unused;
-- a renamed/moved file gained or lost content beyond what the rename should produce.
+Write the draft **once** with the Write tool to a new file, `$SCRATCH/commit-msg-<slug>.md`,
+where `$SCRATCH` is your scratchpad directory (or use a `mktemp` path if you have none). Use a
+fresh name per commit, so a later commit never edits an earlier one's file:
 
-A deliberate, already-understood caveat (e.g. "the matching server change ships in a separate
-PR") is not an anomaly — it just goes in the body. The rule: if you're tempted to hedge, that
-hedge is a signal to ask, not to ship. If the user confirms it's intentional, carry on; if they
-want to fix it first, stop here.
+- commit mode: subject, a blank line, then the body;
+- pr mode: the body only.
 
-## Step 4 — Lint the draft
+That file is what Step 3 lints, Step 4 reviews, and Step 5 applies, byte for byte.
 
-Write the draft to a temp file (e.g. `mktemp -t commit-msg` with a `.md` suffix) — subject +
-blank line + body for `commit` mode, body only for `pr` mode. **This is the file Step 6 will
-apply**, so what gets linted and reviewed is byte-for-byte what gets committed.
-
-Run the linter bundled with this skill (resolve its path relative to this SKILL.md's own
-directory), passing the tier you picked in Step 3:
+## Step 3 — Lint
 
 ```bash
-python3 ~/.claude/skills/commit/lint-commit-msg.py "$msgfile" --tier brief   # or medium / detailed
-# PR mode: --mode pr --title "<the PR title>"
+python3 ~/.claude/skills/commit/lint-commit-msg.py "$msgfile" --tier <tier>   # pr: --mode pr --title "<title>"
 ```
 
-It has no dependencies and needs no credentials. It checks only what arithmetic can decide: the
-word and section budgets, subject format and length, {{ if $ticketRequired }}the ticket line, {{ end }}a `## Why` section once the body
-outgrows the brief budget, wrapped table rows, unclosed fences, AI trailers, PR-template
-headings pasted into a commit body, lines that `git commit` is about to delete as comments,
-and performance claims with no openable evidence. Fix every `error` and re-run until it exits
-0. Warnings are advisory — `S2a` (the subject truncates once a squash merge appends
-` (#NNNNN)`) is worth fixing, `B8` (prose over 72 chars) matters for terminal readability.
+It checks what arithmetic can decide:
 
-**The repo still wins.** Where a check contradicts the repo's own convention, bend the linter
-rather than the message. Prefer recording the convention in the repo's git config over passing
-a flag every time — a rule that has to be silenced by hand on every run is one that trains its
-reader to ignore the whole linter:
+- word and section budgets;
+- subject format and length;
+{{- if $ticketRequired }}
+- the ticket line;
+{{- end }}
+- the `## Why` section past `brief`;
+- wrapped table rows and unclosed fences;
+- AI trailers and pasted template headings;
+- `#` lines that git would strip;
+- performance claims with no openable evidence.
 
-```bash
-git config commitlint.ticket false   # repo tracks no tickets (silences B1)
-git config commitlint.tier medium    # repo's default budget
-```
+Fix every `error` with **Edit on the file**, never by rewriting it, then re-run the linter
+until it exits 0.
 
-`--tier`, `--pr-template <path>` and {{ if $ticketRequired }}`--no-require-ticket`{{ else }}`--require-ticket`{{ end }} still override the config for a one-off; say
-which you used and why.
+- Most failures are word budgets. Cut a sentence; don't bump `--tier`.
+- Warnings are advisory. `S2a` (the subject truncates after a squash suffix) is worth fixing.
 
-This step exists because the countable failures are the ones a language model is worst at
-policing in its own output. A `commit-msg` hook runs the same linter on every commit, so
-skipping this step does not skip the check — it just moves the failure to `git commit`, after
-the message is written.
+The commit-msg hook runs the same linter on `git commit`, so this step moves failures earlier;
+it doesn't add a check.
 
-**(followup)** Lint and stop there — skip Step 5 and go to Step 6.
+When a check fights the repo's convention, bend the linter. Record it once with
+`git config commitlint.ticket false` or `git config commitlint.tier medium`. Don't pass a flag
+on every run. If you use a one-off flag
+({{ if $ticketRequired }}`--no-require-ticket`{{ else }}`--require-ticket`{{ end }},
+`--pr-template`), say why.
 
-## Step 5 — Self-review with a fresh-context agent
+**(followup)** Lint, then go to Step 5.
 
-Mandatory for **lead** and **pr** modes. **Skip for follow-up commits** — running a full
-conformance review on "review-response: fix typo in BarDao" is overkill; Step 4's lint is
-enough. Then go to Step 6.
+## Step 4 — Self-review (lead and pr only)
 
-Don't paste the draft inline into the agent prompt; pass the path to the very file Step 4
-linted.
+Spawn an `Agent` (`subagent_type: general-purpose`, `model: sonnet`) with no conversation
+context. Pass:
 
-Spawn an `Agent` (subagent_type `general-purpose`, `model: sonnet`) with no conversation
-context — it judges only against the guide. Conformance-checking a page of prose against a
-short guide doesn't need a frontier model, and this review runs on every lead commit. Pass:
+- the absolute paths to this skill's `references/style-commits.md` and to any repo guide
+  (which wins on conflict);
+- the absolute path to the draft;
+- which artifact it is: a lead commit or a PR description (and say if the repo squash-merges);
+- a one-line diff shape, such as "behavior change: retry added to two functions in ingest.go".
 
-- The absolute path to this skill's bundled `references/style-commits.md` (the copy alongside
-  this SKILL.md — resolve it relative to this SKILL.md's own directory), **and** the repo's own
-  style guide if one exists — tell the agent the repo's guide wins on any conflict.
-- The absolute path to `~/.claude/style-voice.md` if it exists, told plainly: judge voice
-  against it, not structure. The agent should flag prose that doesn't sound like the user, and
-  leave section choices to the style guide.
-- Which artifact is being reviewed: **lead commit message** or **PR description** (if the repo
-  squash-merges, say so, so the agent doesn't expect the PR body to recap commits).
-- A one-line summary of the **actual** diff shape (e.g., "docs-only, +12 / -3 in one file" or
-  "behavior change: added retry to two functions in ingest.go"). **(pr)** Note the PR's branch
-  commit count for context but make clear the description must stand on the merged diff, not
-  the branch history.
-- The absolute path to the draft file.
+Tell it the draft **already passed the linter**, so it shouldn't count words, characters or
+sections. It returns numbered fixes or `LOOKS GOOD`, and judges only:
 
-Tell the agent to return a numbered list of concrete fixes, or the literal line `LOOKS GOOD` if
-it conforms. **Tell it the draft already passed the mechanical linter**, so it should not spend
-effort re-counting characters, words, or sections{{ if $ticketRequired }}, or re-checking the ticket line{{ end }} — its job is the four
-things arithmetic cannot judge:
+1. Is every claim in the subject and body visible in the diff?
+2. Does the body open with the effect (unless it's a chore)?
+3. Is the *Why* real motivation, distinct from the *what*?
+4. Does anything repeat `git show`: a file tour, a re-explained component, or verification
+   theater?
 
-1. **Is the subject true to the diff?** The most damaging failure is a message that describes
-   something the diff doesn't do. Flag any claim not visible in the change.
-2. **Does the body open with the *effect*** — what is now different about the running system —
-   rather than the implementation? (Chore/docs commits are exempt; there the implementation
-   *is* the effect.)
-3. **Is the *Why* real motivation, distinct from the *what*?** A why that paraphrases the
-   implementation with an approving verb glued on ("improves observability by adding metrics")
-   is a hard fail. A real why names the prior problem.
-4. **Is anything here already said by `git show`?** File-by-file tours, re-explanations of what
-   the component does, and "tested locally / tests pass" all fail. Verification counts only
-   when CI cannot run it and the text links evidence a reader can reuse.
+Apply the fixes with Edit, without arguing. Re-lint if you added prose. Re-review only after
+substantive content changes. If the review says `LOOKS GOOD`, don't add "one more clarifying
+sentence".
 
-**Apply the agent's feedback by editing the draft file in place.** Do not argue with the agent.
-If a fix requires more info from the user, ask. Re-run the review only if you made substantive
-content changes; small wording tweaks don't need a second pass. Any edit that adds prose sends
-you back through Step 4's linter — that's how a "one more clarifying sentence" busts a budget.
+## Step 5 — Confirm and apply
 
-## Step 6 — Confirm and apply
+Show the user the final message and wait for confirmation. Skip the wait only when the user
+already gave a shorthand go-ahead ("commit and push", "ship it", and the like). In that case,
+apply it and report the message afterwards.
 
-Show the final message to the user (`cat` the temp file). Ask for confirmation.
+Apply **the same file**, never retyped into `-m` or a heredoc (backticks and quotes get mangled):
 
-**Apply the same temp file from Step 4 — don't retype the message into a `-m` flag or a
-heredoc.** Commit bodies routinely contain backticks, backslashes, code spans, and quotes;
-shell-escaped `-m "..."` and `$(cat <<'EOF' ... EOF)` patterns mangle them silently (e.g.,
-escaping backticks inside a single-quoted heredoc leaves literal `` \` `` in the description).
-File-based input avoids every layer of shell quoting and guarantees that what was reviewed is
-what gets applied.
+- commit + git: `git commit -F "$msgfile"` (with `--amend` when amending)
+- commit + jj: `jj describe -r <change> --stdin < "$msgfile"`
+- pr: see [`references/pr-mode.md`](references/pr-mode.md). Show the `gh` command, and don't
+  run it unless asked.
 
-Run **exactly one** of:
+Don't do any of these unless the user asks:
 
-- **commit + git**: `git commit -F <file>`
-- **commit + jj**: `jj describe -r <change> --stdin < <file>`
-- **pr, existing PR**: **show the user this command but do not run it unless they ask you to:**
-  `gh pr edit <num> --title "<title>" --body-file <file>`
-- **pr, no PR yet**: **show but don't run unless asked:**
-  `gh pr create --title "<title>" --body-file <file> --base <base>`
+- push, or run `jj new`;
+- open or merge a PR;
+- request reviewers, add labels, or change draft state;
+- add a co-author trailer.
 
-Do **not** push, do **not** run `jj new` to start the next change, do **not** create/merge a PR
-on your own, and do **not** add `Co-Authored-By:` or any co-author trailer. Those are separate
-user-initiated actions. For PR mode, also do not request reviewers, add labels, or change the
-PR's draft state unless asked.
-
-## Anti-patterns this skill exists to stop
-
-Read these before drafting. If you catch yourself doing any of them, restart that section.
-
-1. **Fabricated "why"s.** "This change improves observability by adding metrics" is the *what*
-   with "improves" glued on. A real why names a prior problem: "On-call had no way to alert on
-   dropped rows because the existing counter incremented only on success."
-2. **Section ceremony.** Three headed sections on a five-line diff. If you reach for
-   `## Why / ## Implementation / ## Notes for reviewer` on a docs PR, you are filling out a
-   form, not communicating.
-3. **Tours of the diff.** "## Changes — BarDao now has a doc comment. The package Javadoc has
-   been updated. The README points back to BarDao." `git show` already says all of this.
-4. **Verification theater.** "Tested locally. All tests pass." CI runs the tests. Mention
-   verification only when CI cannot run it, and link to evidence.
-5. **AI fingerprints.** `Co-Authored-By: Claude …`, `🤖 Generated with …`, "As an AI…" — none of
-   these belong in a commit body. The style guide explicitly forbids them.
-
-If the review agent comes back `LOOKS GOOD` and you're tempted to "add one more clarifying
-sentence" — stop. Brevity is the goal.
+**Orca-dispatched worker:** the task spec stands in for the confirmation. Ask any question
+through `orca orchestration ask`, never `AskUserQuestion`.
