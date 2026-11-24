@@ -1,0 +1,254 @@
+#!/usr/bin/env python3
+"""One-call git snapshot sized for an agent's context window.
+
+usage: git-ctx [status|commit|pr] [--amend] [--full] [--max-lines N] [-C DIR] [-- PATH...]
+
+  status  (default) branch, upstream, in-progress op, status, recent log, diff stat
+  commit  status + the /commit skill's base ref, lead/follow-up kind, repo commit
+          conventions, and the staged diff against that base
+  pr      status + the PR's base and existing title/body, the branch's commits, and
+          the diff against the merge-base
+
+Diffs over --max-lines (default 400) print only the stat; lockfiles are left out of
+every diff body. --full prints everything; PATHs limit the diff body to those paths.
+"""
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+
+LOCKFILES = ["yarn.lock", "package-lock.json", "pnpm-lock.yaml", "Cargo.lock", "go.sum",
+             "poetry.lock", "uv.lock", "Gemfile.lock", "composer.lock", "flake.lock"]
+FOLLOWUP_RE = re.compile(r"^(fixup|cleanup|review-response):")
+GUIDES = ["docs/style-commits.md", "docs/commit-style.md", "COMMIT_STYLE.md", "CONTRIBUTING.md",
+          ".github/CONTRIBUTING.md", ".gitmessage"]
+PR_TEMPLATES = [".github/pull_request_template.md", ".github/PULL_REQUEST_TEMPLATE.md",
+                "docs/pull_request_template.md"]
+
+
+def run(*cmd):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True)
+    except FileNotFoundError:
+        return None
+
+
+def git(*args, check=False):
+    p = run("git", *args)
+    if check and p.returncode != 0:
+        sys.exit(f"git-ctx: git {' '.join(args)}: {p.stderr.strip()}")
+    return p.stdout.rstrip("\n") if p.returncode == 0 else None
+
+
+def section(title, body):
+    print(f"== {title} ==\n{body}\n")
+
+
+def root():
+    return git("rev-parse", "--show-toplevel") or "."
+
+
+def empty_tree():
+    return git("hash-object", "-t", "tree", "/dev/null")
+
+
+def trunk_ref():
+    """The newest of origin/HEAD, origin/main and origin/master: origin/HEAD goes stale
+    when a repo renames its default branch."""
+    cands = [git("symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"),
+             "origin/main", "origin/master"]
+    dated = [(int(t), ref) for ref in dict.fromkeys(c for c in cands if c)
+             if (t := git("log", "-1", "--format=%ct", ref, "--"))]
+    if dated:
+        return max(dated)[1]
+    for ref in ("main", "master"):
+        if git("rev-parse", "--verify", "--quiet", ref):
+            return ref
+    return None
+
+
+def has_spr():
+    """spr's config is often globally ignored, so a linked worktree may only see it in
+    the main checkout."""
+    roots = [root(), os.path.dirname(os.path.abspath(git("rev-parse", "--git-common-dir") or "."))]
+    return any(os.path.isfile(os.path.join(r, ".spr.yml")) for r in roots)
+
+
+def in_progress():
+    ops = {"rebase-merge": "rebase", "rebase-apply": "rebase/am", "MERGE_HEAD": "merge",
+           "CHERRY_PICK_HEAD": "cherry-pick", "REVERT_HEAD": "revert", "BISECT_LOG": "bisect"}
+    return [name for path, name in ops.items()
+            if os.path.exists(git("rev-parse", "--git-path", path) or "")]
+
+
+def show_status():
+    branch = git("branch", "--show-current") or "(detached HEAD)"
+    line = f"branch: {branch}"
+    up = git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
+    if up:
+        counts = git("rev-list", "--left-right", "--count", f"{up}...HEAD")
+        behind, ahead = counts.split() if counts else ("?", "?")
+        line += f"  upstream: {up} (+{ahead} -{behind})"
+    ops = in_progress()
+    if ops:
+        line += f"  IN PROGRESS: {', '.join(ops)}"
+    section("head", line)
+    lines = (git("status", "--short") or "").splitlines()
+    if len(lines) > 60:
+        lines = lines[:60] + [f"… {len(lines) - 60} more"]
+    section("status", "\n".join(lines) or "clean")
+    section("recent", git("log", "--oneline", "--decorate", "-8") or "(no commits)")
+
+
+def diff_body(rng, args, cached=False):
+    """Print a diff stat, then the diff itself unless it is over the cap."""
+    base = ["diff", "--no-color", "-M"] + (["--cached"] if cached else []) + rng
+    paths = args.paths or [":/"]
+    excl = [] if args.full else [f":(top,exclude,glob)**/{f}" for f in LOCKFILES]
+    stat = run("git", *base, "--stat=100", "--", ":/")
+    if stat.returncode != 0:
+        section("diff", f"git {' '.join(base)} failed: {stat.stderr.strip()}")
+        return
+    section("diff stat", stat.stdout.rstrip() or "(empty)")
+    body = git(*base, "--", *paths, *excl) or ""
+    n = body.count("\n") + 1 if body else 0
+    if args.full or args.paths or n <= args.max_lines:
+        section("diff" + ("" if args.full else " (lockfiles omitted)"), body or "(empty)")
+    else:
+        cmd = "git-ctx " + args.mode + (" --amend" if args.amend else "")
+        section("diff", f"{n} lines, over --max-lines {args.max_lines}. Read the files you need"
+                        f" in one call: {cmd} -- <path>...  (or --full)")
+
+
+def repo_conventions(trunk, pr_mode):
+    r = root()
+    lines = []
+    for g in GUIDES:
+        if os.path.isfile(os.path.join(r, g)):
+            note = ""
+            if g.endswith("CONTRIBUTING.md"):
+                with open(os.path.join(r, g), errors="replace") as fh:
+                    note = "" if re.search(r"commit", fh.read(), re.I) else " (no commit rules)"
+            lines.append(f"guide: {g}{note}")
+    for t in PR_TEMPLATES:
+        if os.path.isfile(os.path.join(r, t)):
+            lines.append(f"pr-template: {t}" + ("" if pr_mode else " (pr mode only)"))
+    for key in ("commitlint.ticket", "commitlint.tier"):
+        val = git("config", key)
+        if val:
+            lines.append(f"{key}={val}")
+    if has_spr():
+        lines.append("spr: yes (one commit per PR; push with `git spr update`)")
+    hooks = git("config", "core.hooksPath")
+    if hooks and os.path.isfile(os.path.join(os.path.expanduser(hooks), "commit-msg")):
+        lines.append("commit-msg hook: lints every commit")
+    section("repo conventions", "\n".join(lines) or "none found; the bundled guide applies")
+    if trunk:
+        section(f"recent subjects on {trunk}", git("log", "--format=%s", "-8", trunk) or "(none)")
+
+
+def resolve_commit_base(trunk, amend):
+    """The /commit skill's base walk (references/base-ref.md): (base, kind, why)."""
+    tip = "HEAD~" if amend else "HEAD"
+    if not git("rev-parse", "--verify", "--quiet", tip):
+        return empty_tree(), "lead", "first commit in the repo"
+    if has_spr():
+        return tip, "lead", "spr repo: every commit is its own PR"
+    current = git("branch", "--show-current")
+    if not current:
+        return tip, "lead", "detached HEAD"
+    if trunk and current == trunk.split("/", 1)[-1]:
+        return tip, "lead", f"committing straight to {current}: every commit stands alone"
+    skip = {current, f"origin/{current}", git("rev-parse", "--abbrev-ref", "@{u}")}
+    mb = git("merge-base", tip, trunk) if trunk else None
+    log = git("log", "--format=%H%x00%D%x00%s", f"{mb}..{tip}" if mb else tip) or ""
+    for row in log.splitlines():
+        sha, refs, subject = row.split("\x00", 2)
+        others = [r.strip() for r in refs.split(",") if r.strip()]
+        others = [r for r in others if not r.startswith(("HEAD", "tag:")) and r not in skip]
+        if others:
+            return sha[:12], "lead", f"tip of ancestor branch {others[0]}"
+        if not FOLLOWUP_RE.match(subject):
+            return sha[:12], "followup", f"follows {sha[:7]} {subject!r}"
+    if mb:
+        return mb[:12], "lead", f"merge-base with {trunk}"
+    return tip, "lead", "no trunk found; describing the staged change alone"
+
+
+def show_commit(args):
+    trunk = trunk_ref()
+    show_status()
+    repo_conventions(trunk, pr_mode=False)
+    base, kind, why = resolve_commit_base(trunk, args.amend)
+    section("base", f"{base}  kind: {kind}  ({why})")
+    if not args.amend and git("diff", "--cached", "--quiet") is not None:
+        section("note", "nothing staged")
+    unstaged = git("diff", "--name-only")
+    if unstaged:
+        section("unstaged (not in this commit)", unstaged)
+    diff_body([base], args, cached=True)
+
+
+def find_ref(name):
+    for ref in (f"origin/{name}", name):
+        if git("rev-parse", "--verify", "--quiet", ref):
+            return ref
+    sys.exit(f"git-ctx: PR base {name!r} is not a local ref; run `git fetch origin {name}`")
+
+
+def show_pr(args):
+    trunk = trunk_ref()
+    show_status()
+    repo_conventions(trunk, pr_mode=True)
+    pr = None
+    p = run("gh", "pr", "view", "--json", "number,title,body,baseRefName,url,isDraft")
+    if p is None:
+        section("warning", "gh not installed; assuming no PR")
+    elif p.returncode == 0:
+        pr = json.loads(p.stdout)
+    elif not re.search(r"no (open )?pull requests? found", p.stderr, re.I):
+        sys.exit(f"git-ctx: gh pr view failed, so the PR base is unknown: {p.stderr.strip()}")
+    base = find_ref(pr["baseRefName"]) if pr else trunk
+    if not base:
+        sys.exit("git-ctx: no PR and no trunk ref to compare against")
+    mb = git("merge-base", "HEAD", base, check=True)
+    if pr:
+        draft = " (draft)" if pr["isDraft"] else ""
+        section("pr", f"#{pr['number']}{draft} {pr['url']}\nbase: {base}\ntitle: {pr['title']}"
+                      f"\n--- body ---\n{pr['body'].strip() or '(empty)'}")
+    else:
+        section("pr", f"none yet; base would be {base}")
+    section("commits", git("log", "--oneline", f"{mb}..HEAD") or "(none: branch is at its base)")
+    diff_body([f"{mb}...HEAD"], args)
+
+
+def main():
+    argv = sys.argv[1:]
+    paths = argv[argv.index("--") + 1:] if "--" in argv else []
+    argv = argv[:argv.index("--")] if "--" in argv else argv
+    ap = argparse.ArgumentParser(prog="git-ctx", description=__doc__.split("\n")[0])
+    ap.add_argument("mode", nargs="?", default="status", choices=["status", "commit", "pr"])
+    ap.add_argument("--amend", action="store_true", help="commit: describe HEAD for --amend")
+    ap.add_argument("--full", action="store_true", help="no diff cap, lockfiles included")
+    ap.add_argument("--max-lines", type=int, default=400)
+    ap.add_argument("-C", dest="cwd", help="run in DIR")
+    args = ap.parse_args(argv)
+    args.paths = paths
+    if args.cwd:
+        os.chdir(args.cwd)
+    git("rev-parse", "--git-dir", check=True)
+    if os.path.isdir(os.path.join(root(), ".jj")):
+        sys.exit("git-ctx: jj repo; resolve the base with ~/.claude/skills/commit/references/base-ref.md")
+    if args.mode == "status":
+        show_status()
+        diff_body(["HEAD"] if git("rev-parse", "--verify", "--quiet", "HEAD") else
+                  [empty_tree()], args, cached=not git("rev-parse", "--verify", "--quiet", "HEAD"))
+    else:
+        {"commit": show_commit, "pr": show_pr}[args.mode](args)
+
+
+if __name__ == "__main__":
+    main()
