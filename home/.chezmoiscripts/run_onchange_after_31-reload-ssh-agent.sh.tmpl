@@ -1,0 +1,15 @@
+#!/bin/bash
+{{ if eq .chezmoi.os "darwin" -}}
+# Reload the Homebrew ssh-agent when its plist changes; reloading drops loaded keys. Idempotent.
+# plist-hash: {{ include "Library/LaunchAgents/net.serubin.ssh-agent.plist.tmpl" | sha256sum }}
+set -euo pipefail
+label="net.serubin.ssh-agent"
+plist="$HOME/Library/LaunchAgents/${label}.plist"
+domain="gui/$(id -u)"
+
+launchctl bootout "${domain}/${label}" 2>/dev/null || true
+launchctl bootstrap "${domain}" "${plist}"
+echo "ssh-agent ${label} loaded at ~/.ssh/agent.sock."
+{{- else -}}
+exit 0
+{{- end }}

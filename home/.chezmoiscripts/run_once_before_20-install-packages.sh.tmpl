@@ -19,7 +19,7 @@ if ! command -v brew >/dev/null 2>&1; then
     echo "Homebrew not found — install it from https://brew.sh and re-run 'chezmoi apply'." >&2
     exit 1
 fi
-brew install git gh zsh tmux neovim atool gsed coreutils
+brew install git gh zsh tmux neovim atool gsed coreutils openssh
 brew install romkatv/gitstatus/gitstatus
 {{ if ne .class "personal-devbox" -}}
 {{- /* Template comment, so other macs' rendered hash (and run_once state) is unchanged. */ -}}
