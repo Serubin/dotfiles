@@ -25,6 +25,8 @@ brew install romkatv/gitstatus/gitstatus
 # `yabai --start-service` and `skhd --start-service`; some yabai features also
 # need SIP partially disabled (manual, out of scope).
 brew install asmvik/formulae/yabai asmvik/formulae/skhd
+# yabairc launches borders itself, so it needs no service.
+brew install felixkratz/formulae/borders
 # deja: predictive shell autosuggestions, prebuilt. Deliberately not --HEAD, which
 # pulls in brew's `go` and builds from source. conflicts_with
 # giammarco-ferranti/deja/deja — uninstall that first or this aborts the script.
