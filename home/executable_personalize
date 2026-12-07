@@ -31,7 +31,8 @@ brew install \
     inotify-tools \
     googleworkspace-cli \
     jj \
-    glow
+    glow \
+    sccache
 
 # --- Reset VSCode settings for the lwcode workspace (background; work-specific).
 nohup /home/coder/lwcode/reset-vscode-settings.sh > /tmp/startup-vscode-settings.log 2>&1 &
@@ -67,6 +68,13 @@ fi
 if command -v crontab >/dev/null 2>&1; then
     line="*/5 * * * * $HOME/.local/bin/ensure-cache-mount.sh --cron >/dev/null 2>&1 # cache-mount"
     ( crontab -l 2>/dev/null | grep -vF '# cache-mount'; echo "$line" ) | crontab -
+fi
+
+# --- Overseer build-output gc (hourly), re-installed per boot like the tmux one. It
+# deletes target/ dirs of parked sr tasks; sr reaches Orca through its orca.bin config.
+if command -v crontab >/dev/null 2>&1; then
+    line="17 * * * * $HOME/.local/bin/sr gc --all --parked >/dev/null 2>&1 # sr-gc"
+    ( crontab -l 2>/dev/null | grep -vF '# sr-gc'; echo "$line" ) | crontab -
 fi
 
 # --- Coder keep-alive. Holds the workspace autostop deadline out from Mon 7am to
