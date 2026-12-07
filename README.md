@@ -111,6 +111,7 @@ Hand-maintained — keep in sync with the gating logic.
 | Core: zsh, git, tmux, Neovim | ✅ | ✅ | ✅ | ✅ |
 | Homebrew base packages | ✅ | — | ✅ | — |
 | yabai + skhd (config + install) | ✅ | — | ✅ | — |
+| Homebrew OpenSSH + ssh-agent (`~/.ssh/agent.sock`) | ✅ | — | ✅ | — |
 | `~/.local/bin` on PATH | ✅ | ✅ | ✅ | ✅ |
 | Homebrew on PATH before `~/.zsh/*` (`~/.zprofile`) | ✅ | opt-in | ✅ | opt-in |
 | Per-class packages (`run_once_after_21`) | — | — | opt-in | opt-in |
@@ -160,6 +161,7 @@ chezmoi update               # git pull the source + apply
 | Neovim | `~/.config/nvim/` | Lua config with lazy.nvim |
 | Claude Code | `~/.claude/` (curated) + `~/.claude-{personal,work}` | CLAUDE.md, settings.json, statusline, skills, plugin config; two logins via `claude --work` / `--personal` |
 | yabai + skhd | `~/.config/{yabai,skhd}` | macOS tiling WM + hotkey daemon (macs only) |
+| ssh-agent | `~/Library/LaunchAgents/net.serubin.ssh-agent.plist` | Homebrew OpenSSH agent at `~/.ssh/agent.sock`, for key types Apple's agent can't hold (macs only) |
 
 ## Repository layout
 

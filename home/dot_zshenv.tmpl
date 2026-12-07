@@ -26,6 +26,10 @@ case ":$PATH:" in
     *":$HOME/.local/bin:"*) ;;
     *) export PATH="$PATH:$HOME/.local/bin" ;;
 esac
+{{ if eq .chezmoi.os "darwin" -}}
+# Homebrew ssh-agent (net.serubin.ssh-agent): Apple's agent refuses ML-DSA keys.
+[ -S "$HOME/.ssh/agent.sock" ] && export SSH_AUTH_SOCK="$HOME/.ssh/agent.sock"
+{{ end -}}
 {{ if eq .class "work-devbox" -}}
 # Orca otherwise keys orcad's state to /etc/machine-id, which every rebuild regenerates.
 export ORCA_MACHINE_NAME={{ .chezmoi.hostname | quote }}

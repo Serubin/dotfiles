@@ -63,6 +63,11 @@
 .config/skhd
 {{ end }}
 
+# Homebrew ssh-agent LaunchAgent (holds keys Apple's 10.5 agent cannot parse): any mac.
+{{ if ne .chezmoi.os "darwin" }}
+Library/LaunchAgents/net.serubin.ssh-agent.plist
+{{ end }}
+
 # Class-specific example scripts (replace with your own). A custom class (e.g.
 # homelab) matches neither, so both are ignored — add your own class gate for it.
 {{ if ne .class "work-mac" }}
