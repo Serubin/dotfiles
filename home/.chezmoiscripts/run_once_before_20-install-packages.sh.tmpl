@@ -19,7 +19,7 @@ if ! command -v brew >/dev/null 2>&1; then
     echo "Homebrew not found — install it from https://brew.sh and re-run 'chezmoi apply'." >&2
     exit 1
 fi
-brew install git gh zsh tmux neovim atool gsed coreutils
+brew install git gh zsh tmux neovim atool gsed coreutils openssh
 brew install romkatv/gitstatus/gitstatus
 # Window management (all macs). Start them once after install with
 # `yabai --start-service` and `skhd --start-service`; some yabai features also
