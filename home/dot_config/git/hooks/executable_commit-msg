@@ -46,10 +46,17 @@ if ! command -v python3 >/dev/null 2>&1; then
 fi
 
 out="$(mktemp)"
-trap 'rm -f "$out"' EXIT
+stripped="$(mktemp)"
+trap 'rm -f "$out" "$stripped"' EXIT
+
+# Lint what git will commit, not the editor buffer. A rebase reword appends git's
+# instructional comment block, and a repo that sets core.commentChar to something
+# markdown does not use -- `>`, so `## Why` survives -- then hands the linter 15
+# lines it reads as content. stripspace applies the same commentChar git will.
+git stripspace --strip-comments < "$msgfile" > "$stripped"
 
 set +e  # `set -e` would take the exit code away before it can be read
-python3 "$linter" "$msgfile" --mode commit --tier auto --quiet 2>"$out"
+python3 "$linter" "$stripped" --mode commit --tier auto --quiet 2>"$out"
 rc=$?
 set -e
 

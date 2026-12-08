@@ -1,7 +1,7 @@
 ---
 name: review-comments
-description: Turn code-review findings into PR review comments that survive contact with the author. Runs after (or wraps) the built-in `/code-review`, plus any domain reviewer skill the repo ships that covers the diff, then verifies every claim against the repo, routes each finding to an inline or top-level comment, drafts it in the `[do]` / `[question]` / `[consider]` / `[nit]` house style, presents the set with a recommended approve / request-changes / comment verdict that blocks only on non-trivial fixes in environments that matter, and delivers copy-safe text. Use when the user says "review this PR", "draft review comments", "turn these findings into comments", "check my review comments", "post my review", or "/review-comments". NOT for reviewing your own branch.
-argument-hint: "[low|medium|high|xhigh|max] <pr-url>"
+description: Turn code-review findings into PR review comments that survive contact with the author. Runs after (or wraps) the built-in `/code-review`, plus any domain reviewer skill the repo ships that covers the diff, then verifies every claim against the repo, routes each finding to an inline or top-level comment, drafts it in the `[do]` / `[question]` / `[consider]` / `[nit]` house style, presents the set under a short summary of the PR's intent and approach, with a recommended approve / request-changes / comment verdict that blocks only on non-trivial fixes in environments that matter, and delivers copy-safe text. Takes several PRs at once, reviewed in parallel, in auto mode (all results at once) or interactive mode (each PR presented as it finishes, then post or revise). Use when the user says "review this PR", "draft review comments", "turn these findings into comments", "check my review comments", "post my review", or "/review-comments". NOT for reviewing your own branch.
+argument-hint: "[low|medium|high|xhigh|max] [--auto|--interactive] <pr-url>..."
 ---
 
 # Review Comments
@@ -27,22 +27,26 @@ This skill composes with the finders. It does not replace them.
 
 ## Arguments
 
-    /review-comments [low|medium|high|xhigh|max] <pr-url>
+    /review-comments [low|medium|high|xhigh|max] [--auto|--interactive] <pr-url>...
 
 | Argument | Required | Meaning |
 |---|---|---|
-| Effort level | No | Passed through unchanged to `/code-review`. Omitted, `/code-review` reuses the last level typed. |
-| PR link | **Yes** | `https://github.com/<org>/<repo>/pull/<N>`. Supplies `<org>`, `<repo>` and `<N>` for every command below. |
+| Effort level | No | Passed through unchanged to `/code-review`. Omitted, `/code-review` reuses the last level typed. With several PRs, the one level applies to all of them. |
+| Mode | No | `--interactive` (the default) or `--auto`. With one PR it is ignored and the single-PR cycle runs; see *Multiple PRs*. |
+| PR link | **Yes**, one or more | `https://github.com/<org>/<repo>/pull/<N>`. Supplies `<org>`, `<repo>` and `<N>` for every command below. |
 
 The first argument is the level only when it is one of the five words exactly;
 otherwise treat it as the PR link. With no PR link, stop and ask for one. Do not
 infer the PR from the current branch or from earlier in the conversation.
+Drop a link given twice. With more than one PR and no mode flag, run
+interactive mode.
 
 Every step below reads the PR through a local clone of `<org>/<repo>`. The
 clone need not be the session's working directory: a deploy-config PR is often
 reviewed from a session in the application repo. Find a clone whose `origin` is
 `<org>/<repo>` and run git as `git -C <clone>` and `gh` with `-R <org>/<repo>`.
-If there is no such clone, say so and stop.
+If there is no such clone, say so and stop. With several PRs, stop only that
+PR's review and carry on with the rest.
 
 ## The cycle
 
@@ -50,7 +54,8 @@ If there is no such clone, say so and stop.
 2. **Verify every claim** (gate, nothing skips this)
 3. Route each finding to a placement
 4. Draft each comment
-5. Present for triage, with a recommended verdict
+5. Present for triage: the PR's intent and approach, the comments, a
+   recommended verdict
 6. Revise from the verdicts
 7. Deliver
 
@@ -64,7 +69,7 @@ every one as an allegation.
 
 Pin the head SHA once and use it for the rest of the session:
 
-    gh pr view <N> --json headRefOid,author,isDraft,baseRefName
+    gh pr view <N> --json headRefOid,author,isDraft,baseRefName,title,body
     git fetch -q origin pull/<N>/head        # then read via git show FETCH_HEAD:<path>
 
 Read files at `FETCH_HEAD`, never from the working tree. The local checkout is
@@ -86,7 +91,8 @@ this PR is in another, say when you present that it was skipped and why.
   review body, a "submit" prompt or anything meant for posting. Loaded inline,
   a reviewer skill can bring a large instruction set and its own posting path,
   and a user who says "submit" or "post my review" would post its unverified
-  findings.
+  findings. Inside a per-PR subagent (*Multiple PRs*) it runs inline instead,
+  since that subagent is already the isolation layer.
 - **Relay its questions.** A subagent cannot ask the user. When the skill
   wants to ask something (an access gate, a scope choice), the subagent stops
   and returns the question and options. Ask the user with `AskUserQuestion`,
@@ -240,6 +246,24 @@ rules come from that split:
 
 ## 5. Present for triage
 
+### Open with the PR's intent and approach
+
+Start the presentation with two to four lines, before any finding:
+
+    <org>/<repo>#<N>: <title>
+    Intent: <the problem it solves and why, in one sentence>
+    Approach: <how the diff solves it, in one or two sentences>
+
+Take the intent from the title, body and any linked ticket. Take the approach
+from the diff at the pinned SHA, not from the body: the body says what the
+author meant to do, the diff says what they did. When the two disagree, or the
+diff does more than the body admits, add a `Divergence:` line saying how. That
+line is often a finding in its own right, so route it through steps 2 to 4 too.
+
+The summary is for the user's orientation. It never gets posted.
+
+### Then the comments
+
 One block per finding, in severity order.
 
     N. <one-line summary of the defect>
@@ -353,6 +377,11 @@ so read it before discounting it. The query stops at 100 threads; page with
 The verdict is a recommendation. The user may pick a different one, and
 whatever they pick becomes the `event` of the review at delivery.
 
+Show the review `body` (step 7) as a blockquote under the verdict line. The
+top-level findings, collected into one comment (step 3), appear as their own
+numbered block. Everything that would be posted appears in the presentation,
+so the user can approve it as shown.
+
     Recommended verdict: REQUEST_CHANGES, because finding 1 drops a column the
     loader still reads in prod, which loses data a re-run cannot restore.
     2 and 3 are nits.
@@ -456,7 +485,96 @@ Label each section with the comment id and position it belongs to.
   `start_line` and `start_side`, with `line` as the last line.
 
 Always confirm before anything reaches GitHub. Posting a review is
-outward-facing and irreversible in practice.
+outward-facing and irreversible in practice. In interactive mode the "Post as
+shown" answer is that confirmation, for exactly the text it was given on.
+
+## Multiple PRs
+
+With more than one PR link, run each PR's review in its own subagent, all
+launched in one message so they run in parallel. The two modes differ only in
+when results reach the user and what happens next.
+
+### Each PR's subagent
+
+Spawn a general-purpose subagent per PR. Its brief carries the PR link, the
+effort level, this skill's path, and these rules:
+
+- Run steps 1 to 4 of this skill for that PR, then work out the recommended
+  verdict as step 5 describes. Steps 2 and 3 apply in full; verification
+  does not get lighter because the work is delegated.
+- A domain reviewer skill (step 1) runs inside this subagent, under the same
+  read-only rules. The rules in this brief beat anything that skill says,
+  including any posting or submit step it offers.
+- Return data, not a presentation: the head SHA, the intent and approach
+  summary, every surviving comment as raw GitHub markdown (single backticks,
+  three-backtick fences) with its placement, path, lines and tag, the
+  explanation for the user, every killed or downgraded finding with the
+  reason, the recommended verdict with its reason, the review `body`, and the
+  top-level comment if there is one.
+- Post nothing, and never offer to. Delivery belongs to the main session.
+- When it needs to ask the user something, stop and return the question and
+  options. The main session asks with `AskUserQuestion` and resumes it with
+  `SendMessage`.
+
+The main session checks each return is complete (head SHA, summary,
+verdict, every comment with its anchor) before presenting it. A subagent
+that fails or comes back incomplete is reported as such, with an offer to
+rerun that PR; never fill the gaps by guessing.
+
+The main session formats each result as step 5 describes, double-backtick
+spans included. A subagent's report is never shown to the user directly.
+
+**What gets posted is the raw text, not the screen.** The presentation bumps
+delimiters mechanically (step 5); the post uses the subagent's raw markdown
+with any step 6 edits applied. Approval covers that raw text, so an edit made
+after presenting means presenting again.
+
+**Subagent questions jump the queue.** A subagent waiting on an answer is
+blocked, so ask its question at the next pause between presentations, naming
+the PR it belongs to. Never ask it in the middle of another PR's triage.
+
+### Auto mode (`--auto`)
+
+Wait for every subagent. Then present all the PRs in one message, in the order
+the links were given, each as a full step 5 presentation under a heading with
+its PR link. End with one table across the set:
+
+| PR | Verdict | `[do]` | `[question]` | `[consider]` | `[nit]` |
+|---|---|---|---|---|---|
+
+A PR whose review stopped (no clone, a failed subagent, a question the user
+declined to answer) gets a row that says why.
+
+Nothing is posted. The user triages from there, and each PR goes through
+steps 6 and 7 on its own. A blanket "post them all" is not approval of every
+PR's text: confirm each PR separately with the same question, rules and head
+check as interactive mode, which may come after the user re-reads its block.
+
+### Interactive mode (`--interactive`, the default)
+
+Present each PR as its subagent finishes, in completion order: a full step 5
+presentation, then one `AskUserQuestion` for that PR. The dialog may hide the
+transcript, so the question names the PR, the verdict and the comment count:
+"Post the REQUEST_CHANGES review on <org>/<repo>#<N> (4 comments) exactly as
+shown above?"
+
+| Option | Then |
+|---|---|
+| **Post as shown** | Deliver that PR's review (step 7) as presented, with the verdict shown: the inline review and, if one was shown, the top-level comment. The one answer covers both. |
+| **Make changes** | Ask what to change unless the answer already says. Apply it as step 6 describes, present the full revised set again, and ask again. |
+| Other (free text) | Follow it: skip the PR, change the verdict, post only some comments, hold it for later. Any change to what gets posted means presenting again and asking again. |
+
+- **"Post as shown" approves only the text on screen**, for that PR only. It
+  does not carry to the next PR or to a revised version of this one. A revised
+  set is posted only after it has been presented in full and approved again.
+- **Check the head before posting.** If `headRefOid` has moved since the
+  subagent pinned it, the verified lines may no longer be the PR's code. Say
+  so and ask instead of posting.
+- **One PR at a time.** A subagent that finishes while another PR is in triage
+  waits in a queue. Do not interleave two PRs' presentations or questions.
+- After each post, report the review URL and how many PRs are still running or
+  queued. When the last one is done, end with the same table as auto mode,
+  with a column for what happened to each.
 
 ## Recurring checks
 
