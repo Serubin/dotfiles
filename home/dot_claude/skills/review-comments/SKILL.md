@@ -32,14 +32,14 @@ This skill composes with the finders. It does not replace them.
 | Argument | Required | Meaning |
 |---|---|---|
 | Effort level | No | Passed through unchanged to `/code-review`. Omitted, `/code-review` reuses the last level typed. With several PRs, the one level applies to all of them. |
-| Mode | No | `--auto` or `--interactive`. With one PR it is ignored and the single-PR cycle runs; see *Multiple PRs*. |
+| Mode | No | `--interactive` (the default) or `--auto`. With one PR it is ignored and the single-PR cycle runs; see *Multiple PRs*. |
 | PR link | **Yes**, one or more | `https://github.com/<org>/<repo>/pull/<N>`. Supplies `<org>`, `<repo>` and `<N>` for every command below. |
 
 The first argument is the level only when it is one of the five words exactly;
 otherwise treat it as the PR link. With no PR link, stop and ask for one. Do not
 infer the PR from the current branch or from earlier in the conversation.
-Drop a link given twice. With more than one PR and no mode flag, ask which
-mode with `AskUserQuestion` before starting any review.
+Drop a link given twice. With more than one PR and no mode flag, run
+interactive mode.
 
 Every step below reads the PR through a local clone of `<org>/<repo>`. The
 clone need not be the session's working directory: a deploy-config PR is often
@@ -550,7 +550,7 @@ steps 6 and 7 on its own. A blanket "post them all" is not approval of every
 PR's text: confirm each PR separately with the same question, rules and head
 check as interactive mode, which may come after the user re-reads its block.
 
-### Interactive mode (`--interactive`)
+### Interactive mode (`--interactive`, the default)
 
 Present each PR as its subagent finishes, in completion order: a full step 5
 presentation, then one `AskUserQuestion` for that PR. The dialog may hide the
