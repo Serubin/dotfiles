@@ -21,6 +21,8 @@ export CLAUDE_CONFIG_DIR="$HOME/.claude-{{ .environment }}"
 # ===== work-devbox =====
 {{ else if eq .class "personal-mac" -}}
 # ===== personal-mac =====
+{{ else if eq .class "personal-devbox" -}}
+# ===== personal-devbox =====
 {{ else if eq .class "personal-server" -}}
 # ===== personal-server =====
 {{ else -}}
