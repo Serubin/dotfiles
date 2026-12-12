@@ -1,0 +1,10 @@
+#!/bin/sh
+# Relaunch Orca when it is not running; launchd runs this every minute on personal-devbox.
+# usage: orca-keepalive
+app=/Applications/Orca.app
+
+[ -x "$app/Contents/MacOS/Orca" ] || exit 0
+pgrep -qxu "$(id -u)" Orca && exit 0
+# Squirrel's ShipIt swaps the bundle during an update and relaunches Orca itself.
+pgrep -qxu "$(id -u)" ShipIt && exit 0
+exec /usr/bin/open -g -a "$app"

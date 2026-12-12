@@ -1,0 +1,39 @@
+#!/bin/bash
+{{ if and (eq .class "personal-devbox") (eq .chezmoi.os "darwin") -}}
+# Root-owned settings for the always-on personal-devbox Mac. These survive reboots,
+# so they are applied once here and re-applied only when this script changes.
+set -uo pipefail
+rc=0
+
+# Never sleep the system or disks (display sleep is left alone), come back after a
+# power cut, and answer wake-on-LAN.
+if sudo pmset -a sleep 0 disksleep 0 autorestart 1 womp 1; then
+    echo "pmset: sleep disabled, autorestart on."
+else
+    echo "pmset failed; the next apply retries." >&2
+    rc=1
+fi
+
+# Undocumented: also blocks lid-close sleep, which `sleep 0` does not, on a laptop host.
+if sudo pmset -a disablesleep 1; then
+    echo "pmset: disablesleep on; the Mac stays awake with the lid closed."
+else
+    echo "pmset disablesleep failed; the next apply retries." >&2
+    rc=1
+fi
+
+if sudo mdutil -a -i off >/dev/null; then
+    echo "Spotlight indexing disabled on all volumes."
+else
+    echo "mdutil failed; the next apply retries." >&2
+    rc=1
+fi
+
+# Orca needs a GUI login, so a reboot waits for a FileVault unlock; warn if FV is off.
+if ! fdesetup isactive >/dev/null 2>&1; then
+    echo "WARNING: FileVault is OFF on this personal-devbox; the disk is unencrypted at rest." >&2
+fi
+exit "$rc"
+{{- else -}}
+exit 0
+{{- end }}
