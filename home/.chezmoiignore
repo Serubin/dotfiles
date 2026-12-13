@@ -57,8 +57,9 @@
 # match TARGET paths. NOTE: never glob a path that would swallow a .chezmoiexternal
 # target (.zsh/zinit, .zsh/gitstatus, .tmux/plugins/tpm) — that suppresses its clone.
 
-# yabai + skhd are macOS window-manager configs — keep on ANY mac, skip elsewhere.
-{{ if ne .chezmoi.os "darwin" }}
+# yabai + skhd are macOS window-manager configs — keep on every mac except the
+# headless personal-devbox, skip elsewhere.
+{{ if or (ne .chezmoi.os "darwin") (eq .class "personal-devbox") }}
 .config/yabai
 .config/skhd
 {{ end }}
@@ -93,6 +94,15 @@ personalize
 .local/bin/orca-host.sh
 .config/orca-host
 .config/systemd/user/orca-*
+{{ end }}
+
+# personal-devbox: always-on Mac reached over SSH, running Orca for Orca Mobile.
+# Its launchd agents keep Orca up and run the Overseer gc; root-owned power and
+# Spotlight settings are applied by run_onchange_after_31-personal-devbox-system.
+{{ if ne .class "personal-devbox" }}
+.local/bin/orca-keepalive
+Library/LaunchAgents/net.serubin.orca-keepalive.plist
+Library/LaunchAgents/net.serubin.sr-gc.plist
 {{ end }}
 
 # sleepwatcher sleep/wake feature (Coder iTerm2/tmux + fwd hygiene): work-mac only.

@@ -17,6 +17,12 @@ set -euo pipefail
 # ===== work-devbox =====
 # TODO: work-devbox-only tooling, e.g.:
 #   sudo apt-get install -y <corp-tool>
+{{ else if eq .class "personal-devbox" -}}
+# ===== personal-devbox =====
+# The work-devbox AI/VCS toolchain, minus the Coder-specific pieces. Orca.app is not
+# here: the `orca` cask is an unrelated plotly tool, so Orca is installed by hand.
+brew install ejoffe/tap/spr jj mosh glow sccache
+brew install --cask claude-code@latest
 {{ else -}}
 # No class-specific packages for class={{ .class }}.
 {{ end -}}

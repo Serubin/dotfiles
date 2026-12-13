@@ -74,6 +74,10 @@ The four default classes are the cross-product of `environment` and OS:
 | **personal** | `personal-mac`   | `personal-server`  |
 | **work**     | `work-mac`       | `work-devbox`      |
 
+One more built-in class, `personal-devbox`, is never derived: pass it explicitly
+(see [personal-devbox](#personal-devbox-remote-mac)). It is an always-on Mac reached
+over SSH that runs Orca and AI tooling.
+
 Custom classes (e.g. `homelab`, `work-ci`) are allowed — they just won't match the
 default-class gates, so add your own gate for them.
 
@@ -106,17 +110,20 @@ scripts and interactive config can branch on them.
 
 Hand-maintained — keep in sync with the gating logic.
 
-| Feature | personal-mac | personal-server | work-mac | work-devbox |
-|---|:---:|:---:|:---:|:---:|
-| Core: zsh, git, tmux, Neovim | ✅ | ✅ | ✅ | ✅ |
-| Homebrew base packages | ✅ | — | ✅ | — |
-| yabai + skhd (config + install) | ✅ | — | ✅ | — |
-| `~/.local/bin` on PATH | ✅ | ✅ | ✅ | ✅ |
-| Homebrew on PATH before `~/.zsh/*` (`~/.zprofile`) | ✅ | opt-in | ✅ | opt-in |
-| Per-class packages (`run_once_after_21`) | — | — | opt-in | opt-in |
-| `/etc/zsh` startup-cost optimization (`apply-etc-zsh-perf.sh`) | — | — | — | ✅ |
-| `example-work-mac` script | — | — | ✅ | — |
-| `example-work-devbox` script | — | — | — | ✅ |
+| Feature | personal-mac | personal-devbox | personal-server | work-mac | work-devbox |
+|---|:---:|:---:|:---:|:---:|:---:|
+| Core: zsh, git, tmux, Neovim | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Homebrew base packages | ✅ | ✅ | — | ✅ | — |
+| yabai + skhd (config + install) | ✅ | — | — | ✅ | — |
+| `~/.local/bin` on PATH | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Homebrew on PATH before `~/.zsh/*` (`~/.zprofile`) | ✅ | ✅ | opt-in | ✅ | opt-in |
+| Per-class packages (`run_once_after_21`) | — | ✅ | — | opt-in | opt-in |
+| `/etc/zsh` startup-cost optimization (`apply-etc-zsh-perf.sh`) | — | — | — | — | ✅ |
+| `example-work-mac` script | — | — | — | ✅ | — |
+| `example-work-devbox` script | — | — | — | — | ✅ |
+| Orca kept running (launchd agent) | — | ✅ | — | — | — |
+| Never sleep + Spotlight off (`pmset`, `mdutil`) | — | ✅ | — | — | — |
+| Hourly `sr gc` (Overseer build-output gc) | — | ✅ | — | — | ✅ |
 
 ### Adding a class-gated file or script
 
@@ -135,6 +142,56 @@ For per-machine *shell* config, add it to
 [`home/dot_zsh/zz-env.tmpl`](home/dot_zsh/zz-env.tmpl) (which branches on `.class`)
 rather than ignore-gating a sourced file: `.chezmoiignore` never removes an
 already-applied file, so a reclassified machine would keep sourcing a stale one.
+
+### personal-devbox (remote Mac)
+
+An always-on Mac (e.g. a Mac mini) that you reach over SSH to run Orca and AI tooling.
+It is the personal counterpart of `work-devbox` without the Coder workarounds: the
+machine keeps its disk across reboots, so there is no `~/personalize` boot script and
+root-owned settings are applied once by chezmoi.
+
+What the class does:
+
+- **Fewer background apps.** It skips yabai, skhd and borders (packages and config).
+- **Packages** (`run_once_after_21`): `spr`, `jj`, `mosh`, `glow`, `sccache` and the
+  `claude-code@latest` cask.
+- **Orca stays up.** The `net.serubin.orca-keepalive` agent runs
+  `~/.local/bin/orca-keepalive` at GUI login and then every minute. If Orca isn't
+  running, it reopens it with `open -g`. It does nothing when Orca.app isn't installed
+  or while Squirrel's `ShipIt` is installing an update. It checks instead of supervising
+  Orca directly because Orca allows only one instance: a launchd-spawned copy would quit
+  at once whenever Orca was already running from Finder, a login restore or an update.
+  Quitting Orca therefore only lasts up to a minute. To keep it down, run
+  `launchctl bootout gui/$(id -u)/net.serubin.orca-keepalive` or turn the agent off in
+  Login Items.
+- **Overseer gc.** `net.serubin.sr-gc` runs `~/.local/bin/sr gc --all --parked` hourly
+  at :17, and does nothing if `sr` is not installed.
+- **System settings** (`run_onchange_after_31`, via `sudo`):
+  `pmset -a sleep 0 disksleep 0 autorestart 1 womp 1`, `pmset -a disablesleep 1` and
+  `mdutil -a -i off`. It warns when FileVault is off. `disablesleep` is an undocumented
+  setting, and it is the only one that keeps a MacBook awake with the lid closed and no
+  external display. With the lid shut the laptop cools worse, so keep it on power and
+  somewhere with airflow. Run `sudo pmset -a disablesleep 0` before packing it in a bag;
+  otherwise it stays awake in there and heats up.
+
+Setup:
+
+1. Turn on Remote Login and set up SSH access. This repo does not manage sshd.
+2. Turn on FileVault. Orca needs a logged-in GUI session, so after a reboot someone has
+   to unlock the disk: at the console, or over SSH on macOS 26+. For a planned reboot,
+   `sudo fdesetup authrestart` unlocks and logs in for you. Check that an SSH unlock
+   leaves you with a GUI login and not just the login window; if it doesn't, log in
+   once over Screen Sharing.
+3. Install Orca.app from its release DMG. The Homebrew `orca` cask is an unrelated
+   plotly tool. Orca updates itself after that.
+4. Run `./install.sh --env personal --class personal-devbox` (or
+   `DOTFILES_ENV=personal DOTFILES_CLASS=personal-devbox chezmoi init --apply`) while you
+   are logged in to the GUI, because `launchctl bootstrap gui/<uid>` needs that session.
+
+The agent loader (`run_onchange_after_50`) runs after every other apply step. It fails
+the apply when there is no GUI login or an agent doesn't load, so the next apply
+retries. An agent you've turned off in Login Items is left off. The system script
+retries the same way when `pmset` or `mdutil` fails.
 
 ## Day-to-day workflow
 

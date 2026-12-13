@@ -1,0 +1,40 @@
+#!/bin/bash
+{{ if and (eq .class "personal-devbox") (eq .chezmoi.os "darwin") -}}
+# Load the personal-devbox launchd agents, reloading them when their plists change.
+# plist-hash: {{ include "Library/LaunchAgents/net.serubin.orca-keepalive.plist.tmpl" | sha256sum }}
+# plist-hash: {{ include "Library/LaunchAgents/net.serubin.sr-gc.plist.tmpl" | sha256sum }}
+set -uo pipefail
+domain="gui/$(id -u)"
+
+if ! launchctl print "$domain" >/dev/null 2>&1; then
+    echo "No GUI login for $(id -un); log in at the console, then re-run 'chezmoi apply'." >&2
+    exit 1
+fi
+
+rc=0
+load() {
+    local label="$1" i
+    # A label switched off in Login Items can't be bootstrapped; that is a choice, not a failure.
+    if launchctl print-disabled "$domain" | grep -qF "\"${label}\" => disabled"; then
+        echo "agent ${label} is disabled in Login Items; leaving it off." >&2
+        return 0
+    fi
+    launchctl bootout "${domain}/${label}" 2>/dev/null || true
+    for i in $(seq 1 20); do
+        launchctl print "${domain}/${label}" >/dev/null 2>&1 || break
+        sleep 0.5
+    done
+    if launchctl bootstrap "$domain" "$HOME/Library/LaunchAgents/${label}.plist"; then
+        echo "agent ${label} loaded."
+    else
+        echo "agent ${label} failed to load; the next apply retries." >&2
+        rc=1
+    fi
+}
+
+load net.serubin.orca-keepalive
+load net.serubin.sr-gc
+exit "$rc"
+{{- else -}}
+exit 0
+{{- end }}

@@ -21,12 +21,15 @@ if ! command -v brew >/dev/null 2>&1; then
 fi
 brew install git gh zsh tmux neovim atool gsed coreutils
 brew install romkatv/gitstatus/gitstatus
+{{ if ne .class "personal-devbox" -}}
+{{- /* Template comment, so other macs' rendered hash (and run_once state) is unchanged. */ -}}
 # Window management (all macs). Start them once after install with
 # `yabai --start-service` and `skhd --start-service`; some yabai features also
 # need SIP partially disabled (manual, out of scope).
 brew install asmvik/formulae/yabai asmvik/formulae/skhd
 # yabairc launches borders itself, so it needs no service.
 brew install felixkratz/formulae/borders
+{{ end -}}
 # deja: predictive shell autosuggestions, prebuilt. Deliberately not --HEAD, which
 # pulls in brew's `go` and builds from source. conflicts_with
 # giammarco-ferranti/deja/deja — uninstall that first or this aborts the script.
