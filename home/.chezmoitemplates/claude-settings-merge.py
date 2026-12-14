@@ -75,6 +75,20 @@ FORCE_HOOKS = {
         },
     ],
 {{- end }}
+{{- if eq .class "personal-mac" }}
+    # Push a closed session's transcript to the devbox now; a no-op where the launchd job isn't loaded.
+    "SessionEnd": [
+        {
+            "hooks": [
+                {
+                    "type": "command",
+                    "command": "launchctl kickstart gui/$(id -u)/net.serubin.claude-devbox-sync >/dev/null 2>&1 || true",
+                    "timeout": 5,
+                },
+            ],
+        },
+    ],
+{{- end }}
 }
 
 # Written only when the key is missing.
