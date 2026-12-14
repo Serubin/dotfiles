@@ -38,7 +38,8 @@ brew install \
     googleworkspace-cli \
     jj \
     glow \
-    sccache
+    sccache \
+    ldcli
 
 # --- Reset VSCode settings for the lwcode workspace (background; work-specific).
 nohup /home/coder/lwcode/reset-vscode-settings.sh > /tmp/startup-vscode-settings.log 2>&1 &
