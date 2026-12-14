@@ -1,0 +1,82 @@
+{{- $work := eq .environment "work" -}}
+---
+name: artifact-page
+description: Make or update a page for other people as a claude.ai artifact, never a Claude Doc. Covers outlines, plans, write-ups, reports, briefs, explainers and status pages.{{ if $work }} Every page carries an English / Simplified Chinese toggle, English by default.{{ end }} Use when the user says "make a doc", "write this up", "make an artifact", "a page I can send to <someone>", "update the artifact", "/artifact-page", or asks for any document meant for others to read.
+argument-hint: "[what the page is for, or an artifact link to update]"
+---
+
+# Artifact page
+
+Turn content into a published claude.ai artifact page, or update one that exists.
+
+## Arguments
+
+$ARGUMENTS
+
+## Always an artifact, never a doc
+
+The user does not want Claude Docs. When they ask for a "doc", a document, a write-up, an outline, a report or a page, build a plain HTML artifact and publish it with the claude-artifacts tools (`publish_files`).
+
+- Never use the Claude Docs tools (`mcp__claude_ai_Claude_Docs__*`), the `docs` skill, or a document type from `create_from_type`. If the artifacts `guide` call with an intent points at a type, still write a plain page.
+- Don't switch to Google Docs, Confluence, Word or PDF unless the user names that format.
+- Notes that stay on disk (investigation files, plans) remain Markdown. This skill is for pages people read.
+
+## Steps
+
+1. **Read the server's rules.** Call the artifacts `guide` with topic `pages` once per session, and topic `design` before writing a new page or restyling one. An edit keeps the page's existing look.
+2. **Write the content in the user's voice.** Read `~/.claude/style-voice.md` first. No em-dashes, no coined labels, link every PR by full URL, and use bold only where it means something, consistently.
+3. **Keep the sources on disk** in a durable folder for the task (its investigation folder if it has one), never only in the scratchpad:
+   - `page.en.html`: the English page, a complete HTML document. This is the source of truth.
+{{- if $work }}
+   - `page.zh.html`: the Chinese translation of the English `<body>` contents (see below).
+   - `index.html`: built from the two. This is the file you publish. Never edit it by hand.
+{{- else }}
+   - `index.html`: what you publish, a copy of `page.en.html`.
+{{- end }}
+4. **Get approval of the exact text.** Publishing an artifact is a post under the user's name. Show the full final text in chat, verbatim and in full, then wait. That holds for a republish too, where you can also point out what changed.{{ if $work }} Show both languages: `python3 ~/.claude/skills/artifact-page/bilingual.py text index.html en`, and the same with `zh`, render each copy as plain text.{{ end }} "Post it", "publish" or "just post" after they've seen the text is approval. Any later edit needs its own pass.
+5. **Publish.**
+   - New page: `publish_files` with `title`, `icon` and `index.html`.
+   - Republish: call `get_artifact` for the live `version` and `read` value, then `list_files`. Pass `shared_live` with the `read` value when it is `users`, `org` or `public`. Before overwriting your local `index.html`, check that its sha256 matches the live file, and copy it to `index.vN.html` so there's a way back.
+   - Give each version a short `label`.
+6. **Verify and report.** Read a slice of the live page with `read_artifact` to confirm the new text is there. Then give the URL in one sentence that says what changed. If the page is already shared, say that viewers see the new version straight away.
+{{ if $work }}
+## English / Chinese toggle
+
+On this machine every page gets a language toggle: a new page, or a republish of one that lacks it. The only exception is when the user says not to for that page. English is the default.
+
+### Translating
+
+Translate the whole `<body>` contents of `page.en.html` into `page.zh.html`, in Simplified Chinese (`zh-Hans`).
+
+- **Keep the markup:** same tags, classes, links and `<code>` spans. Translate the prose and nothing else.
+- **Prefix ids:** give every `id` a `zh-` prefix, and point every reference at the `zh-` id: `href="#…"`, `for=`, `aria-labelledby`, `aria-controls`, `aria-describedby`, and SVG `url(#…)`.
+- **Keep in English:** code, table, flag, service, team and product names; ticket keys and PR link text; numbers and dates; Jira terms (epic, story, task, sub-task, block); and the jargon these engineers say in English, such as flag, rule, variation, fallthrough, cell, copy-back, copy job, latch, wait, pin, no-op, spike, silence, page (as in paging), card, runbook, lakehouse and legacy.
+- **Keep the tone:** same first person, as plain and collegial as the English. Don't make a request sound more commanding than the English does.
+- **Keep the meaning exact:** who does what, what blocks what, numbers, conditions and order. Repeating a ticket key is fine where Chinese grammar needs it.
+
+### Building and checking
+
+```bash
+B=~/.claude/skills/artifact-page/bilingual.py
+python3 $B assemble page.en.html page.zh.html index.html   # toggle, CSS, script, both copies
+python3 $B check index.html                                # must print "parity OK"
+```
+
+`assemble` puts the toggle right inside each copy's first `<header>`, or at the top of the copy if there is no header. It shows English by default, remembers each viewer's choice in their browser, and adds a sentence about the toggle to the `claude:search` meta. `check` compares the two copies' ticket keys, links, `<code>` spans, ids and id references, and fails a Chinese copy that is mostly untranslated. Fix every problem it reports before going on.
+
+### Reviewing
+
+Before showing the text to the user, spawn a fresh `general-purpose` subagent to compare the two copies line by line. Ask it to report:
+- meaning errors, including what blocks what;
+- omissions and additions;
+- phrasing a native Chinese engineer would find wrong or unnatural;
+- tone that's harsher or more formal than the English.
+
+Give it the keep-in-English list so it doesn't flag those terms. Apply the fixes that hold up, and tell the user which ones you skipped and why. Then rebuild and re-run `check`.
+
+### Updating a page
+
+- Change `page.en.html` and the matching passage of `page.zh.html` in the same pass, then rebuild and check. Never ship an English change without the Chinese one.
+- If the live page predates this skill and has no toggle, its `index.html` is the English source. Copy it to `page.en.html`, translate it, and build.
+- `assemble` refuses an English file that is already bilingual. Rebuild from `page.en.html`, never from a built `index.html`.
+{{ end -}}
