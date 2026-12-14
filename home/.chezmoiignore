@@ -105,6 +105,7 @@ personalize
 # Its launchd agents keep Orca up and run the Overseer gc; root-owned power and
 # Spotlight settings are applied by run_onchange_after_31-personal-devbox-system.
 {{ if ne .class "personal-devbox" }}
+.claude/rules/devbox-laptop.md
 .local/bin/orca-keepalive
 Library/LaunchAgents/net.serubin.orca-keepalive.plist
 Library/LaunchAgents/net.serubin.sr-gc.plist
