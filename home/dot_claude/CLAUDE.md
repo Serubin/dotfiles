@@ -176,6 +176,10 @@ lines. It knows comment syntax for code files only, so a document never reaches 
 - When moving a file, use `mv` rather than reading-and-rewriting. It preserves history, permissions, and inode metadata, and avoids accidental content drift between the old and new path.
 - End every file with exactly one trailing newline. No extra blank lines at the end. The last line of content is followed by a single `\n` and nothing more — this matches POSIX expectations and keeps diffs clean.
 
+## Pages for other people are artifacts, never Claude Docs
+
+When I ask for a doc, a write-up, an outline, a report or any page for someone to read, build a claude.ai artifact with the `artifact-page` skill. Never use Claude Docs, its tools, or the `docs` skill, even when I say "doc". Use another format only when I name it (Google Docs, Confluence, Word, PDF).
+
 ## Claude Code config directory
 
 `CLAUDE_CONFIG_DIR` may point somewhere other than `~/.claude` — this machine runs a per-account dir (`~/.claude-work`, `~/.claude-personal`) for each login.

@@ -116,3 +116,9 @@ Library/LaunchAgents/net.serubin.sr-gc.plist
 .config/sleepwatcher
 Library/LaunchAgents/net.serubin.sleepwatcher.plist
 {{ end }}
+
+# artifact-page skill: the English/Chinese page builder is work-only; SKILL.md.tmpl
+# drops the toggle section on personal machines.
+{{ if ne .environment "work" }}
+.claude/skills/artifact-page/bilingual.py
+{{ end }}
