@@ -127,6 +127,14 @@ When you need to ask the user something, use the AskUserQuestion tool — not fr
 - Structured questions are easier for the user to answer and harder to miss.
 - Exception: a plan presented with EnterPlanMode is approved through ExitPlanMode, which already requests approval. Don't double-ask via AskUserQuestion for that sign-off. A plan presented in the conversation is approved through AskUserQuestion.
 
+## No coined labels
+
+Never invent shorthand codes like "P6", "B1", "Phase 2b", "Option C", or "Finding 3" for sections, steps, options, risks, or findings and then refer back to them by code. They are hard for a human to parse: each one sends the reader scrolling up to decode it.
+
+- Call each thing by a short descriptive name every time ("the first-match trap", "the rollback step"), even when that is longer.
+- This covers everything a person reads: chat replies, plans, investigations, docs, memory files, PR and commit bodies, tickets, and source comments.
+- Identifiers that already exist outside the conversation are fine: Jira keys, PR numbers, CVE IDs, alert names.
+
 ## Code comments
 
 Comments earn their place by explaining *why*. A comment is one or two lines — that is a
