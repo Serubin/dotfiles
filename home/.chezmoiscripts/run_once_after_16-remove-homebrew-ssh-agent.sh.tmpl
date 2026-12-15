@@ -1,0 +1,15 @@
+#!/bin/bash
+{{ if eq .chezmoi.os "darwin" -}}
+# Remove the Homebrew OpenSSH agent and package; macOS's bundled OpenSSH 10.6 handles ML-DSA keys.
+# chezmoi does not unload or delete a target whose source entry is gone. Idempotent.
+set -uo pipefail
+label="net.serubin.ssh-agent"
+
+launchctl bootout "gui/$(id -u)/${label}" 2>/dev/null || true
+rm -f "$HOME/Library/LaunchAgents/${label}.plist" "$HOME/.ssh/agent.sock"
+if command -v brew >/dev/null 2>&1 && brew list --formula openssh >/dev/null 2>&1; then
+    brew uninstall openssh || echo "brew uninstall openssh failed; remove it by hand." >&2
+fi
+{{- else -}}
+exit 0
+{{- end }}
