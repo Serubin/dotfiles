@@ -1,0 +1,9 @@
+{{- /* The SSH signing key from .git.signingkey, ~/ expanded; empty when it names a GPG key. */ -}}
+{{- $k := trim .git.signingkey -}}
+{{- if hasPrefix "~/" $k -}}
+{{-   joinPath .chezmoi.homeDir (trimPrefix "~/" $k) -}}
+{{- else if or (hasPrefix "/" $k) (hasPrefix "key::" $k) -}}
+{{-   $k -}}
+{{- else if hasPrefix "ssh-" $k -}}
+{{-   printf "key::%s" $k -}}
+{{- end -}}

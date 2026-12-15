@@ -2,7 +2,9 @@
 
        Resolves two machine facts and prompts for git identity, then persists
        everything under [data]. Press Enter to accept a default; a blank
-       signingkey leaves commit signing disabled.
+       signingkey leaves commit signing disabled. A signingkey that is a path
+       (~/... or /...) or an ssh-... / key::ssh-... literal signs with SSH;
+       anything else is taken as a GPG key id.
 
        - environment: the trust boundary. Validated to personal|work.
        - class: a free-form role tag (personal-mac, work-devbox, homelab, ...).
@@ -40,7 +42,7 @@
        carries no personal/work name or address. Values persist after first init. */ -}}
 {{- $name := promptStringOnce . "git.name" "git user.name" "" -}}
 {{- $email := promptStringOnce . "git.email" "git user.email" "" -}}
-{{- $signingkey := promptStringOnce . "git.signingkey" "git signingkey (blank to disable commit signing)" "" -}}
+{{- $signingkey := promptStringOnce . "git.signingkey" "git signingkey: GPG key id, or SSH key path such as ~/.ssh/id_ed25519_signing.pub (blank to disable signing)" "" -}}
 
 {{- /* coderHost: coder ssh host for the work-mac sleepwatcher hooks; blank if N/A. */ -}}
 {{- $coderHost := env "DOTFILES_CODER_HOST" -}}
