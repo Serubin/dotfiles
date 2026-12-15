@@ -1,8 +1,11 @@
+{{- $sshKey := includeTemplate "git-ssh-signingkey" . -}}
 [user]
 	name = {{ .git.name }}
 	email = {{ .git.email }}
-{{- if .git.signingkey }}
-	signingkey = {{ .git.signingkey }}
+{{- if $sshKey }}
+	signingkey = {{ $sshKey }}
+{{- else if trim .git.signingkey }}
+	signingkey = {{ trim .git.signingkey }}
 {{- end }}
 [core]
 	editor = nvim
@@ -42,9 +45,15 @@
 	autoStash = true
 [init]
 	defaultBranch = main
-{{- if .git.signingkey }}
+{{- if trim .git.signingkey }}
 [commit]
 	gpgsign = true
+{{- end }}
+{{- if $sshKey }}
+[gpg]
+	format = ssh
+[gpg "ssh"]
+	allowedSignersFile = ~/.config/git/allowed_signers
 {{- end }}
 {{ if eq .class "work-devbox" -}}
 [safe]

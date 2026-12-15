@@ -111,6 +111,11 @@ Library/LaunchAgents/net.serubin.orca-keepalive.plist
 Library/LaunchAgents/net.serubin.sr-gc.plist
 {{ end }}
 
+# Only rendered from this machine's SSH signing key; elsewhere leave any hand-made file alone.
+{{ if not (includeTemplate "git-allowed-signers" .) }}
+.config/git/allowed_signers
+{{ end }}
+
 # sleepwatcher sleep/wake feature (Coder iTerm2/tmux + fwd hygiene): work-mac only.
 {{ if ne .class "work-mac" }}
 .config/sleepwatcher

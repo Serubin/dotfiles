@@ -1,0 +1,10 @@
+{{- /* allowed_signers line for this machine's SSH signing key; empty when there is none to trust. */ -}}
+{{- $k := includeTemplate "git-ssh-signingkey" . -}}
+{{- if hasPrefix "key::" $k -}}
+{{ .git.email }} namespaces="git" {{ trimPrefix "key::" $k }}
+{{ else if $k -}}
+{{-   $pub := ternary $k (printf "%s.pub" $k) (hasSuffix ".pub" $k) -}}
+{{-   if stat $pub -}}
+{{ .git.email }} namespaces="git" {{ include $pub | trim }}
+{{ end -}}
+{{- end -}}
