@@ -122,6 +122,8 @@ Hand-maintained — keep in sync with the gating logic.
 | `example-work-mac` script | — | — | — | ✅ | — |
 | `example-work-devbox` script | — | — | — | — | ✅ |
 | Claude session state synced with the devbox (launchd agent) | ✅ | — | — | — | — |
+| `laptop` / `devbox` commands to work with the other machine | ✅ | ✅ | — | — | — |
+| Reverse SSH tunnel from the devbox (launchd agent) | ✅ | — | — | — | — |
 | Orca kept running (launchd agent) | — | ✅ | — | — | — |
 | Never sleep + Spotlight off (`pmset`, `mdutil`) | — | ✅ | — | — | — |
 | Hourly `sr gc` (Overseer build-output gc) | — | ✅ | — | — | ✅ |
@@ -193,6 +195,57 @@ The agent loader (`run_onchange_after_50`) runs after every other apply step. It
 the apply when there is no GUI login or an agent doesn't load, so the next apply
 retries. An agent you've turned off in Login Items is left off. The system script
 retries the same way when `pmset` or `mdutil` fails.
+
+### Laptop and devbox commands
+
+`laptop` on the personal-devbox and `devbox` on the personal-mac are the same script
+(`~/.local/bin/peer-host`). Each one works with the other machine:
+
+```bash
+laptop run kubectl get pods            # login PATH, ssh-agent and the matching directory
+laptop run -c 'git log | head'         # a bash one-liner; -s reads a script from stdin
+laptop ssh some-host uptime            # ssh onward with the laptop's keys and network
+laptop push report.zip                 # to ~/Downloads, or -d DIR
+laptop pull 'Downloads/*.xip'          # to the current directory, or -d DIR
+laptop open http://localhost:3000      # opens there, with the port forwarded back here
+laptop forward 10.0.0.5:6443           # reach it from here through the laptop
+laptop sync                            # run the Claude session sync now
+laptop status
+```
+
+`push` and `pull` refuse to replace existing files without `-f`. `status` also tests each
+`NAME HOST PORT` line in `~/.config/peer-host/checks` on the other machine, if it exists.
+
+The devbox reaches the laptop through a reverse tunnel. The `net.serubin.devbox-tunnel`
+agent on the laptop runs a separate sshd on `127.0.0.1:2200` and forwards the devbox's
+`127.0.0.1:2222` to it, retrying every 30 seconds while disconnected. It works only while
+the laptop is awake. That sshd allows `ssh -L` through the laptop and refuses `ssh -R`.
+
+The agent loader (`run_after_52`) restarts the tunnel when its files change, or when the
+agent isn't loaded. It restarts in the background, because an apply started from the devbox
+arrives through that same tunnel.
+
+Keys and `~/.ssh/config` are not managed here. To pair two machines:
+
+1. On the laptop, add a `devbox` host to `~/.ssh/config`.
+2. On the devbox, create a key with
+   `ssh-keygen -t mldsa44-ed25519 -f ~/.ssh/id_mldsa44_laptop`, and add its public half to
+   `~/.config/devbox-sshd/authorized_keys` on the laptop, prefixed with
+   `from="127.0.0.1,::1",no-agent-forwarding,no-X11-forwarding`.
+3. On the devbox, add this to `~/.ssh/config`. The timeouts stop a half-dead tunnel from
+   hanging plain `ssh laptop`:
+
+   ```
+   Host laptop
+     HostName 127.0.0.1
+     Port 2222
+     HostKeyAlias laptop
+     IdentityFile ~/.ssh/id_mldsa44_laptop
+     IdentitiesOnly yes
+     ConnectTimeout 10
+     ServerAliveInterval 15
+     ServerAliveCountMax 4
+   ```
 
 ### Claude session sync (personal-mac)
 

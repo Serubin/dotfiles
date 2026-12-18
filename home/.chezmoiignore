@@ -101,18 +101,30 @@ personalize
 # Spotlight settings are applied by run_onchange_after_31-personal-devbox-system.
 {{ if ne .class "personal-devbox" }}
 .claude/rules/devbox-laptop.md
+.local/bin/laptop
 .local/bin/orca-keepalive
 Library/LaunchAgents/net.serubin.orca-keepalive.plist
 Library/LaunchAgents/net.serubin.sr-gc.plist
 {{ end }}
 
-# personal-mac: two-way sync of Claude session state with the personal-devbox, run by launchd.
+# personal-mac: the reverse tunnel that lets the personal-devbox SSH in, the `devbox`
+# command, and two-way sync of Claude session state with it.
 {{ if ne .class "personal-mac" }}
+.claude/rules/laptop-devbox.md
+.local/bin/devbox
+.local/bin/devbox-tunnel
+.config/devbox-sshd
+Library/LaunchAgents/net.serubin.devbox-tunnel.plist
 .local/bin/claude-devbox-sync
 .local/bin/claude-transcript-merge
 .local/bin/claude-history-merge
 .local/bin/claude-conflict-merge
 Library/LaunchAgents/net.serubin.claude-devbox-sync.plist
+{{ end }}
+
+# Shared by the `laptop` and `devbox` commands, which are links to it.
+{{ if not (has .class (list "personal-mac" "personal-devbox")) }}
+.local/bin/peer-host
 {{ end }}
 
 # Only rendered from this machine's SSH signing key; elsewhere leave any hand-made file alone.

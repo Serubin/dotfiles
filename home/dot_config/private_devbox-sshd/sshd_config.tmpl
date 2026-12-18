@@ -1,0 +1,22 @@
+# Loopback-only, user-level sshd reached from the devbox through devbox-tunnel.
+ListenAddress 127.0.0.1:2200
+HostKey {{ .chezmoi.homeDir }}/.config/devbox-sshd/ssh_host_mldsa44_ed25519_key
+PidFile {{ .chezmoi.homeDir }}/.config/devbox-sshd/sshd.pid
+AuthorizedKeysFile {{ .chezmoi.homeDir }}/.config/devbox-sshd/authorized_keys
+AllowUsers {{ .chezmoi.username }}
+KexAlgorithms mlkem768x25519-sha256
+HostKeyAlgorithms ssh-mldsa44-ed25519
+PubkeyAcceptedAlgorithms ssh-mldsa44-ed25519
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+UsePAM no
+PermitRootLogin no
+AllowAgentForwarding no
+# The devbox may open connections from here (ssh -L) but not listen here (ssh -R).
+AllowTcpForwarding local
+AllowStreamLocalForwarding no
+X11Forwarding no
+PermitTunnel no
+StrictModes yes
+LogLevel INFO
+Subsystem sftp internal-sftp
