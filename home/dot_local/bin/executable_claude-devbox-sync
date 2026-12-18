@@ -6,6 +6,8 @@ set -uo pipefail
 
 HOST=devbox
 SSH=/usr/bin/ssh
+# Without keepalives a connection dropped by sleep or a network change hangs the run for hours.
+SSH_OPTS="-o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=4"
 RSYNC=/opt/homebrew/bin/rsync
 UNISON_BIN=/opt/homebrew/bin/unison
 STATE="$HOME/.local/state/claude-devbox-sync"
@@ -24,13 +26,16 @@ notify() {
   /usr/bin/osascript -e "display notification \"$1\" with title \"Claude devbox sync\"" || true
 }
 
-if ! mkdir "$STATE/lock" 2>/dev/null; then
+# flock belongs to the open fd 9, so the kernel drops it when the run dies and it can't go stale.
+exec 9>>"$STATE/run.lock"
+if ! python3 -I -c 'import fcntl; fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)' 2>/dev/null; then
   echo "previous run still active, skipping"
   exit 0
 fi
-trap 'rmdir "$STATE/lock"; rm -rf "$STATE/merge"' EXIT
+rmdir "$STATE/lock" 2>/dev/null
+trap 'rm -rf "$STATE/merge"' EXIT
 
-if ! "$SSH" -o BatchMode=yes -o ConnectTimeout=10 "$HOST" true; then
+if ! "$SSH" $SSH_OPTS "$HOST" true; then
   echo "devbox unreachable, skipping"
   exit 0
 fi
@@ -41,7 +46,7 @@ out=$("$UNISON_BIN" "$HOME/.claude" "ssh://$HOST/$HOME/.claude" \
   -ignore 'Name .DS_Store' -ignore 'Name *.sync-tmp' -ignore 'Name *.merge-in' \
   -preferpartial 'Regex file-history/[^/]+/starter\.json -> newer' \
   -batch -auto -times -ui text -terse -retry 2 \
-  -servercmd "$UNISON_BIN" -sshcmd "$SSH" 2>&1)
+  -servercmd "$UNISON_BIN" -sshcmd "$SSH" -sshargs "$SSH_OPTS" 2>&1)
 rc=$?
 echo "$out"
 echo "unison exit=$rc"
@@ -51,16 +56,16 @@ merge_both() {
   local rel=".claude/$1" dir="$STATE/merge"
   shift
   rm -rf "$dir" && mkdir -p "$dir"
-  "$RSYNC" -a --rsync-path="$RSYNC" -e "$SSH" "$HOST:$rel" "$dir/remote" || return 1
+  "$RSYNC" -a --rsync-path="$RSYNC" -e "$SSH $SSH_OPTS" "$HOST:$rel" "$dir/remote" || return 1
   cp "$HOME/$rel" "$dir/local" || return 1
   local h_local h_remote
   h_local=$(shasum "$dir/local" | cut -d' ' -f1)
   h_remote=$(shasum "$dir/remote" | cut -d' ' -f1)
   "$@" "$dir/local" "$dir/remote" "$dir/merged" || return 1
-  "$RSYNC" -a --rsync-path="$RSYNC" -e "$SSH" "$dir/merged" "$HOST:$rel.merge-in" || return 1
-  "$SSH" "$HOST" "/usr/bin/python3 -I - swap $(printf '%q ' "$rel" "$h_remote" "$rel.merge-in")" <"$TMERGE" || return 1
+  "$RSYNC" -a --rsync-path="$RSYNC" -e "$SSH $SSH_OPTS" "$dir/merged" "$HOST:$rel.merge-in" || return 1
+  "$SSH" $SSH_OPTS "$HOST" "/usr/bin/python3 -I - swap $(printf '%q ' "$rel" "$h_remote" "$rel.merge-in")" <"$TMERGE" || return 1
   python3 -I "$TMERGE" swap "$HOME/$rel" "$h_local" "$dir/merged" || return 1
-  "$SSH" -n "$HOST" "rm -f $(printf '%q' "$rel.merge-in")"
+  "$SSH" $SSH_OPTS -n "$HOST" "rm -f $(printf '%q' "$rel.merge-in")"
 }
 
 # Copies only the laptop's mode and mtime to the devbox; Unison then sees identical files next run.
@@ -70,7 +75,7 @@ resolve_props() {
   mode=$(/usr/bin/stat -f %Lp "$HOME/.claude/$1") || return 1
   mtime=$(TZ=UTC0 /usr/bin/stat -f %Sm -t %Y%m%d%H%M.%S "$HOME/.claude/$1") || return 1
   q=$(printf '%q' ".claude/$1")
-  "$SSH" -n "$HOST" "[ -f $q ] && chmod $mode $q && TZ=UTC0 touch -t $mtime $q"
+  "$SSH" $SSH_OPTS -n "$HOST" "[ -f $q ] && chmod $mode $q && TZ=UTC0 touch -t $mtime $q"
 }
 
 # Keeps both inputs and Claude's output for 30 days, so a bad merge can be undone by hand.
@@ -145,12 +150,22 @@ if [ "$rc" -ge 2 ]; then
 fi
 [ "$rc" -lt 2 ] && : >"$STATE/transient-streaks"
 
+# A devbox with no history.jsonl yet merges as empty; ssh exits 255 only when it can't connect.
+fetch_remote_history() {
+  "$SSH" $SSH_OPTS -n "$HOST" "test -e .claude/history.jsonl"
+  case $? in
+    0) "$RSYNC" -a --rsync-path="$RSYNC" -e "$SSH $SSH_OPTS" "$HOST:.claude/history.jsonl" "$1" ;;
+    1) : >"$1" ;;
+    *) return 1 ;;
+  esac
+}
+
 tmp="$STATE/history.remote.jsonl"
-if "$RSYNC" -a --rsync-path="$RSYNC" -e "$SSH" "$HOST:.claude/history.jsonl" "$tmp" \
+if fetch_remote_history "$tmp" \
   && "$MERGE" "$HOME/.claude/history.jsonl" "$tmp" \
-  && "$RSYNC" -a --rsync-path="$RSYNC" -e "$SSH" \
+  && "$RSYNC" -a --rsync-path="$RSYNC" -e "$SSH $SSH_OPTS" \
     "$HOME/.claude/history.jsonl" "$HOST:.claude/.history-incoming.jsonl" \
-  && "$SSH" "$HOST" /usr/bin/python3 -I - .claude/history.jsonl .claude/.history-incoming.jsonl <"$MERGE"; then
+  && "$SSH" $SSH_OPTS "$HOST" /usr/bin/python3 -I - .claude/history.jsonl .claude/.history-incoming.jsonl <"$MERGE"; then
   echo "history merged"
 else
   echo "history merge failed"

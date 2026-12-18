@@ -3,10 +3,14 @@
 
 usage: claude-history-merge <history.jsonl> <incoming.jsonl>
 """
+import hashlib
 import json
 import os
 import shutil
 import sys
+import time
+
+ATTEMPTS = 5
 
 
 def load(path, seen, rows):
@@ -28,24 +32,45 @@ def load(path, seen, rows):
             rows.append((d.get("timestamp") or 0, line))
 
 
-def main():
-    target, incoming = sys.argv[1], sys.argv[2]
+def digest(path):
+    with open(path, "rb") as f:
+        return hashlib.sha1(f.read()).hexdigest()
+
+
+def merge_once(target, incoming):
+    """Returns False when the target changed while being merged, so the swap would lose a row."""
+    read_as = digest(target)
     seen, rows = set(), []
     load(target, seen, rows)
     before = len(rows)
     load(incoming, seen, rows)
     if len(rows) == before:
         print("history: nothing new")
-        return
+        return True
     rows.sort(key=lambda r: r[0])
-    # Rolling backup, then an atomic swap so a concurrent reader never sees a partial file.
-    shutil.copy2(target, target + ".sync-bak")
     tmp = target + ".sync-tmp"
     with open(tmp, "w") as f:
         f.writelines(line + "\n" for _, line in rows)
     shutil.copymode(target, tmp)
+    # Rolling backup, then an atomic swap so a concurrent reader never sees a partial file.
+    shutil.copy2(target, target + ".sync-bak")
+    if digest(target) != read_as:
+        os.unlink(tmp)
+        return False
     os.replace(tmp, target)
     print("history: added %d rows, %d total" % (len(rows) - before, len(rows)))
+    return True
+
+
+def main():
+    target, incoming = sys.argv[1], sys.argv[2]
+    if not os.path.exists(target):
+        os.close(os.open(target, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600))
+    for _ in range(ATTEMPTS):
+        if merge_once(target, incoming):
+            return
+        time.sleep(0.5)
+    sys.exit("history: %s kept changing during the merge; the next run retries" % target)
 
 
 if __name__ == "__main__":
