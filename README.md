@@ -121,6 +121,7 @@ Hand-maintained — keep in sync with the gating logic.
 | `/etc/zsh` startup-cost optimization (`apply-etc-zsh-perf.sh`) | — | — | — | — | ✅ |
 | `example-work-mac` script | — | — | — | ✅ | — |
 | `example-work-devbox` script | — | — | — | — | ✅ |
+| Claude session state synced with the devbox (launchd agent) | ✅ | — | — | — | — |
 | Orca kept running (launchd agent) | — | ✅ | — | — | — |
 | Never sleep + Spotlight off (`pmset`, `mdutil`) | — | ✅ | — | — | — |
 | Hourly `sr gc` (Overseer build-output gc) | — | ✅ | — | — | ✅ |
@@ -192,6 +193,37 @@ The agent loader (`run_onchange_after_50`) runs after every other apply step. It
 the apply when there is no GUI login or an agent doesn't load, so the next apply
 retries. An agent you've turned off in Login Items is left off. The system script
 retries the same way when `pmset` or `mdutil` fails.
+
+### Claude session sync (personal-mac)
+
+The `net.serubin.claude-devbox-sync` agent runs `~/.local/bin/claude-devbox-sync` every
+2 minutes, and on every Claude session end. It uses Unison to sync `projects`, `plans`,
+`file-history` and `paste-cache` under `~/.claude` with the `devbox` SSH host, then
+union-merges `history.jsonl`. Both machines need `unison` and `rsync` from Homebrew, and
+the same Unison version.
+
+When both sides change a file, the sync resolves it in this order:
+
+- `file-history/*/starter.json`: the newer copy wins. It is per-session state that only
+  diverges when one session is open on both machines.
+- Only mode or mtime changed on both sides: the devbox copy gets the laptop's mode. The
+  contents are identical and never copied.
+- Transcripts (`*.jsonl`, `*.jsonl.record` under `projects`) are append-only, so their
+  lines are union-merged.
+- Any other text file of 64 KiB or less goes to `claude-conflict-merge`. It runs
+  `claude -p` on Sonnet with no tools, no settings, hooks or MCP servers, and no saved
+  session. The size limit is what bounds one call's cost; the $0.50 budget is only
+  checked after it. The merge is rejected unless it uses only lines from the two
+  copies, keeps every line both copies share, and repeats no line more often than either
+  copy does. So text inside a synced file can't get Claude to write anything
+  new or cut the file short. Each pair of versions gets one paid try. The two originals
+  and the merge are kept for 30 days in
+  `~/.local/state/claude-devbox-sync/claude-merges`.
+
+Each merged file is swapped in on both machines with a compare-and-swap, so a session
+that writes during the merge wins and the next run tries again. Anything still unresolved
+goes to `~/.local/state/claude-devbox-sync/conflicts.log` and raises a notification, once
+per new set of conflicts.
 
 ## Day-to-day workflow
 

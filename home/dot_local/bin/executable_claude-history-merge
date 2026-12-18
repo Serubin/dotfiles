@@ -1,0 +1,52 @@
+#!/usr/bin/env python3
+"""Merge another machine's Claude history.jsonl into this one: union, de-duplicated, sorted by time.
+
+usage: claude-history-merge <history.jsonl> <incoming.jsonl>
+"""
+import json
+import os
+import shutil
+import sys
+
+
+def load(path, seen, rows):
+    if not os.path.exists(path):
+        return
+    with open(path) as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            key = (d.get("timestamp"), d.get("sessionId"), d.get("display"))
+            if key in seen:
+                continue
+            seen.add(key)
+            rows.append((d.get("timestamp") or 0, line))
+
+
+def main():
+    target, incoming = sys.argv[1], sys.argv[2]
+    seen, rows = set(), []
+    load(target, seen, rows)
+    before = len(rows)
+    load(incoming, seen, rows)
+    if len(rows) == before:
+        print("history: nothing new")
+        return
+    rows.sort(key=lambda r: r[0])
+    # Rolling backup, then an atomic swap so a concurrent reader never sees a partial file.
+    shutil.copy2(target, target + ".sync-bak")
+    tmp = target + ".sync-tmp"
+    with open(tmp, "w") as f:
+        f.writelines(line + "\n" for _, line in rows)
+    shutil.copymode(target, tmp)
+    os.replace(tmp, target)
+    print("history: added %d rows, %d total" % (len(rows) - before, len(rows)))
+
+
+if __name__ == "__main__":
+    main()

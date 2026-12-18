@@ -1,0 +1,156 @@
+#!/bin/bash
+# Two-way sync of Claude transcripts, memory, plans, file-history and pastes with the devbox.
+# usage: claude-devbox-sync
+
+set -uo pipefail
+
+HOST=devbox
+SSH=/usr/bin/ssh
+RSYNC=/opt/homebrew/bin/rsync
+UNISON_BIN=/opt/homebrew/bin/unison
+STATE="$HOME/.local/state/claude-devbox-sync"
+LOG="$STATE/sync.log"
+CONFLICTS="$STATE/conflicts.log"
+MERGE="$HOME/.local/bin/claude-history-merge"
+TMERGE="$HOME/.local/bin/claude-transcript-merge"
+CMERGE="$HOME/.local/bin/claude-conflict-merge"
+AUDIT="$STATE/claude-merges"
+
+mkdir -p "$STATE"
+exec >>"$LOG" 2>&1
+echo "=== $(date '+%F %T') start"
+
+notify() {
+  /usr/bin/osascript -e "display notification \"$1\" with title \"Claude devbox sync\"" || true
+}
+
+if ! mkdir "$STATE/lock" 2>/dev/null; then
+  echo "previous run still active, skipping"
+  exit 0
+fi
+trap 'rmdir "$STATE/lock"; rm -rf "$STATE/merge"' EXIT
+
+if ! "$SSH" -o BatchMode=yes -o ConnectTimeout=10 "$HOST" true; then
+  echo "devbox unreachable, skipping"
+  exit 0
+fi
+
+export UNISON="$STATE/unison"
+out=$("$UNISON_BIN" "$HOME/.claude" "ssh://$HOST/$HOME/.claude" \
+  -path projects -path plans -path file-history -path paste-cache \
+  -ignore 'Name .DS_Store' -ignore 'Name *.sync-tmp' -ignore 'Name *.merge-in' \
+  -preferpartial 'Regex file-history/[^/]+/starter\.json -> newer' \
+  -batch -auto -times -ui text -terse -retry 2 \
+  -servercmd "$UNISON_BIN" -sshcmd "$SSH" 2>&1)
+rc=$?
+echo "$out"
+echo "unison exit=$rc"
+
+# Merges both copies of $1 with "${@:2} local remote merged", then swaps the result in on both sides.
+merge_both() {
+  local rel=".claude/$1" dir="$STATE/merge"
+  shift
+  rm -rf "$dir" && mkdir -p "$dir"
+  "$RSYNC" -a --rsync-path="$RSYNC" -e "$SSH" "$HOST:$rel" "$dir/remote" || return 1
+  cp "$HOME/$rel" "$dir/local" || return 1
+  local h_local h_remote
+  h_local=$(shasum "$dir/local" | cut -d' ' -f1)
+  h_remote=$(shasum "$dir/remote" | cut -d' ' -f1)
+  "$@" "$dir/local" "$dir/remote" "$dir/merged" || return 1
+  "$RSYNC" -a --rsync-path="$RSYNC" -e "$SSH" "$dir/merged" "$HOST:$rel.merge-in" || return 1
+  "$SSH" "$HOST" "/usr/bin/python3 -I - swap $(printf '%q ' "$rel" "$h_remote" "$rel.merge-in")" <"$TMERGE" || return 1
+  python3 -I "$TMERGE" swap "$HOME/$rel" "$h_local" "$dir/merged" || return 1
+  "$SSH" -n "$HOST" "rm -f $(printf '%q' "$rel.merge-in")"
+}
+
+# Copies only the laptop's mode and mtime to the devbox; Unison then sees identical files next run.
+resolve_props() {
+  local q mode mtime
+  [ -f "$HOME/.claude/$1" ] || return 1
+  mode=$(/usr/bin/stat -f %Lp "$HOME/.claude/$1") || return 1
+  mtime=$(/usr/bin/stat -f %Sm -t %Y%m%d%H%M.%S "$HOME/.claude/$1") || return 1
+  q=$(printf '%q' ".claude/$1")
+  "$SSH" -n "$HOST" "[ -f $q ] && chmod $mode $q && touch -t $mtime $q"
+}
+
+# Keeps both inputs and Claude's output for 30 days, so a bad merge can be undone by hand.
+claude_merge() {
+  local rel="$1" keep
+  shift
+  python3 -I "$CMERGE" "$rel" "$@" || return 1
+  keep="$AUDIT/$(date +%Y%m%dT%H%M%S)-$(basename "$rel")"
+  mkdir -p "$keep" && cp "$1" "$2" "$3" "$keep/"
+}
+
+unresolved=""
+claude_merged=0
+# The list is read on fd 3 so nothing in the loop body can consume it through stdin.
+while IFS= read -r line <&3; do
+  path=$(printf '%s\n' "$line" | sed -E 's/^ *skipped: (.*) \([^()]*\)$/\1/')
+  reason=$(printf '%s\n' "$line" | sed -E 's/^.*\(([^()]*)\)$/\1/')
+  if [ "$reason" = "properties changed on both sides" ] && resolve_props "$path"; then
+    echo "copied laptop mode and mtime: $path"
+  elif [[ "$path" == projects/*.jsonl || "$path" == projects/*.jsonl.record ]]; then
+    if merge_both "$path" python3 -I "$TMERGE" merge; then
+      echo "merged transcript: $path"
+    else
+      unresolved+="$line"$'\n'
+    fi
+  elif [ "$reason" = "contents changed on both sides" ] && merge_both "$path" claude_merge "$path"; then
+    echo "claude merged: $path"
+    claude_merged=$((claude_merged + 1))
+  else
+    unresolved+="$line"$'\n'
+  fi
+done 3< <(printf '%s\n' "$out" | grep -E '^ *skipped: ' || true)
+
+[ -d "$AUDIT" ] && find "$AUDIT" -mindepth 1 -maxdepth 1 -type d -mtime +30 -exec rm -rf {} +
+[ -d "$STATE/claude-merge-cache" ] && find "$STATE/claude-merge-cache" -type f -mtime +30 -delete
+[ "$claude_merged" -gt 0 ] && notify "Claude merged $claude_merged conflicting file(s). Originals kept in $AUDIT"
+
+# A conflict nobody has resolved yet comes back every run; notify only when the set changes.
+seen="$STATE/unresolved-last"
+now=$(printf '%s' "$unresolved" | sort -u)
+[ "$now" = "$(cat "$seen" 2>/dev/null)" ] && changed=0 || changed=1
+printf '%s' "$now" >"$seen"
+
+if [ -n "$unresolved" ]; then
+  { echo "--- $(date '+%F %T')"; printf '%s' "$unresolved"; } >>"$CONFLICTS"
+  [ "$changed" -eq 1 ] && notify "$(printf '%s' "$unresolved" | grep -c .) conflicting path(s) skipped. See $CONFLICTS"
+fi
+if [ "$rc" -ge 2 ]; then
+  # A transcript a live session is appending to fails with "modified during synchronization"; the next run picks it up.
+  failed=$(printf '%s\n' "$out" | sed -nE 's/^ *failed: (.*)$/\1/p' | sort -u)
+  transient=$(printf '%s\n' "$out" | awk '
+    /^Failed \[/ { p = $0; sub(/^Failed \[/, "", p); sub(/\]: .*$/, "", p); n = 2 }
+    n > 0 && /modified during synchronization/ { print p; n = 0; next }
+    { n-- }' | sort -u)
+  persistent=$(comm -23 <(printf '%s\n' "$failed") <(printf '%s\n' "$transient") | grep . || true)
+  streaks="$STATE/transient-streaks"
+  touch "$streaks"
+  printf '%s\n' "$transient" | grep . | while IFS= read -r p; do
+    echo "$(( $(awk -v p="$p" -F'\t' '$2 == p { print $1 }' "$streaks") + 1 ))"$'\t'"$p"
+  done >"$streaks.new"
+  mv "$streaks.new" "$streaks"
+  stuck=$(awk -F'\t' '$1 >= 3' "$streaks")
+  if [ -z "$failed" ] || [ -n "$persistent" ] || [ -n "$stuck" ]; then
+    notify "Unison failed (exit $rc). See $LOG"
+  else
+    echo "transient failures only (files written during sync), not notifying"
+  fi
+fi
+[ "$rc" -lt 2 ] && : >"$STATE/transient-streaks"
+
+tmp="$STATE/history.remote.jsonl"
+if "$RSYNC" -a --rsync-path="$RSYNC" -e "$SSH" "$HOST:.claude/history.jsonl" "$tmp" \
+  && "$MERGE" "$HOME/.claude/history.jsonl" "$tmp" \
+  && "$RSYNC" -a --rsync-path="$RSYNC" -e "$SSH" \
+    "$HOME/.claude/history.jsonl" "$HOST:.claude/.history-incoming.jsonl" \
+  && "$SSH" "$HOST" /usr/bin/python3 -I - .claude/history.jsonl .claude/.history-incoming.jsonl <"$MERGE"; then
+  echo "history merged"
+else
+  echo "history merge failed"
+  notify "history.jsonl merge failed. See $LOG"
+fi
+
+echo "=== $(date '+%F %T') done"
