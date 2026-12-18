@@ -111,6 +111,7 @@ Library/LaunchAgents/net.serubin.sr-gc.plist
 .local/bin/claude-devbox-sync
 .local/bin/claude-transcript-merge
 .local/bin/claude-history-merge
+.local/bin/claude-conflict-merge
 Library/LaunchAgents/net.serubin.claude-devbox-sync.plist
 {{ end }}
 
