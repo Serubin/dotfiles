@@ -102,7 +102,8 @@ while IFS= read -r line <&3; do
   else
     unresolved+="$line"$'\n'
   fi
-done 3< <(printf '%s\n' "$out" | grep -E '^ *skipped: ' || true)
+# -retry repeats the summary for every attempt, so the same skipped path can be listed more than once.
+done 3< <(printf '%s\n' "$out" | grep -E '^ *skipped: ' | sort -u || true)
 
 [ -d "$AUDIT" ] && find "$AUDIT" -mindepth 1 -maxdepth 1 -type d -mtime +30 -exec rm -rf {} +
 [ -d "$STATE/claude-merge-cache" ] && find "$STATE/claude-merge-cache" -type f -mtime +30 -delete
