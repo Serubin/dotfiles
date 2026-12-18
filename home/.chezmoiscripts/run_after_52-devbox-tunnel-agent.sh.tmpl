@@ -1,0 +1,58 @@
+#!/bin/bash
+{{ if and (eq .class "personal-mac") (eq .chezmoi.os "darwin") -}}
+# Load the devbox tunnel agent, restarting it when its files change or it is not loaded.
+# Runs on every apply, so a restart that failed in the background is tried again.
+want="{{ include "Library/LaunchAgents/net.serubin.devbox-tunnel.plist.tmpl" | sha256sum }} {{ include "dot_local/bin/executable_devbox-tunnel" | sha256sum }} {{ include "dot_config/private_devbox-sshd/sshd_config.tmpl" | sha256sum }}"
+set -uo pipefail
+label="net.serubin.devbox-tunnel"
+domain="gui/$(id -u)"
+conf="$HOME/.config/devbox-sshd"
+state="$HOME/.local/state/devbox-tunnel"
+
+if ! launchctl print "$domain" >/dev/null 2>&1; then
+    echo "No GUI login for $(id -un); log in at the console, then re-run 'chezmoi apply'." >&2
+    exit 1
+fi
+if launchctl print-disabled "$domain" | grep -F "\"${label}\" => disabled" >/dev/null; then
+    echo "agent ${label} is disabled in Login Items; leaving it off." >&2
+    exit 0
+fi
+
+if launchctl print "${domain}/${label}" >/dev/null 2>&1 && [ "$want" = "$(cat "$state/loaded" 2>/dev/null)" ]; then
+    exit 0
+fi
+
+mkdir -p "$state"
+if [ ! -f "$conf/ssh_host_mldsa44_ed25519_key" ]; then
+    /usr/bin/ssh-keygen -q -t mldsa44-ed25519 -N '' -C "$(hostname -s) devbox-sshd host" \
+        -f "$conf/ssh_host_mldsa44_ed25519_key" || exit 1
+fi
+[ -e "$conf/authorized_keys" ] || (umask 077 && : >"$conf/authorized_keys")
+if ! /usr/sbin/sshd -t -f "$conf/sshd_config"; then
+    echo "sshd rejects $conf/sshd_config; leaving the running tunnel alone." >&2
+    exit 1
+fi
+
+# Detached, because an apply run from the devbox arrives through the tunnel this restarts.
+restart() {
+    sleep 3
+    launchctl bootout "${domain}/${label}" 2>/dev/null
+    for _ in $(seq 1 60); do
+        launchctl print "${domain}/${label}" >/dev/null 2>&1 || break
+        sleep 0.5
+    done
+    for _ in $(seq 1 120); do
+        if launchctl bootstrap "$domain" "$HOME/Library/LaunchAgents/${label}.plist"; then
+            echo "$want" >"$state/loaded"
+            return
+        fi
+        sleep 5
+    done
+    echo "$(date '+%F %T') agent ${label} failed to load"
+}
+trap '' HUP
+restart </dev/null >>"$state/tunnel.log" 2>&1 &
+echo "agent ${label} restarting in the background; see $state/tunnel.log."
+{{- else -}}
+exit 0
+{{- end }}

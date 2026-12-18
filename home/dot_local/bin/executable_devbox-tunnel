@@ -1,0 +1,32 @@
+#!/bin/bash
+# Keep a reverse tunnel open so the devbox can `ssh laptop`, reconnecting whenever the devbox is reachable.
+# usage: devbox-tunnel   (launchd runs it as net.serubin.devbox-tunnel)
+set -u
+D="$HOME/.config/devbox-sshd"
+SSH=/usr/bin/ssh
+pids=()
+cleanup() { kill "${pids[@]}" 2>/dev/null; wait 2>/dev/null; }
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+log() { echo "$(date '+%F %T') $*"; }
+
+/usr/sbin/sshd -D -e -f "$D/sshd_config" 2>>"$D/sshd.log" &
+pids[0]=$!
+sleep 1
+kill -0 "${pids[0]}" 2>/dev/null || { log "sshd failed to start; see $D/sshd.log" >&2; exit 1; }
+
+while kill -0 "${pids[0]}" 2>/dev/null; do
+  # A forward left by a dropped connection holds 2222 until the devbox's sshd notices; clear it.
+  if $SSH -o ConnectTimeout=10 -o BatchMode=yes devbox \
+      'p=$(/usr/sbin/lsof -nP -t -iTCP@127.0.0.1:2222 -sTCP:LISTEN 2>/dev/null); [ -z "$p" ] || kill $p' 2>/dev/null; then
+    log "tunnel up"
+    $SSH -N -o BatchMode=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
+      -R 127.0.0.1:2222:127.0.0.1:2200 devbox &
+    pids[1]=$!
+    wait "${pids[1]}"
+    log "tunnel down (ssh exit $?)"
+  fi
+  sleep 30 & wait $!
+done
+log "sshd exited; see $D/sshd.log"
+exit 1

@@ -26,6 +26,15 @@ case ":$PATH:" in
     *":$HOME/.local/bin:"*) ;;
     *) export PATH="$PATH:$HOME/.local/bin" ;;
 esac
+{{ if eq .chezmoi.os "darwin" }}
+# Homebrew for non-login shells such as `ssh mac cmd`, which never read ~/.zprofile.
+# Appended, so a system binary of the same name still wins there.
+for _brewdir in /opt/homebrew/bin /opt/homebrew/sbin; do
+    (( ${path[(Ie)$_brewdir]} )) || path+=("$_brewdir")
+done
+unset _brewdir
+export PATH
+{{ end -}}
 {{ if eq .class "work-devbox" -}}
 # Orca otherwise keys orcad's state to /etc/machine-id, which every rebuild regenerates.
 export ORCA_MACHINE_NAME={{ .chezmoi.hostname | quote }}
