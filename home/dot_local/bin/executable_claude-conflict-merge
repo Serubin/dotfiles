@@ -119,6 +119,11 @@ def ask_claude(rel, local, remote):
         out = json.loads(p.stdout)
     except ValueError:
         raise Unavailable("claude exited %d without JSON: %s" % (p.returncode, p.stderr.strip()[:300]))
+    # Some claude versions print the whole event stream as an array; the result event is the answer.
+    if isinstance(out, list):
+        out = next((e for e in reversed(out) if isinstance(e, dict) and e.get("type") == "result"), None)
+    if not isinstance(out, dict):
+        raise Unavailable("claude printed no result event (exit %d)" % p.returncode)
     if out.get("is_error") or out.get("subtype") != "success":
         msg = "claude failed (%s): %s" % (out.get("subtype"), str(out.get("result"))[:300])
         if out.get("total_cost_usd"):
