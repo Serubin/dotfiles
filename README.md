@@ -216,7 +216,9 @@ When both sides change a file, the sync resolves it in this order:
   checked after it. The merge is rejected unless it uses only lines from the two
   copies, keeps every line both copies share, and repeats no line more often than either
   copy does. So text inside a synced file can't get Claude to write anything
-  new or cut the file short. Each pair of versions gets one paid try. The two originals
+  new or drop what both copies share, though it can still drop lines only one copy
+  added. A run makes at most 5 Claude calls; the rest wait for the next run. Each
+  pair of versions gets one paid try. The two originals
   and the merge are kept for 30 days in
   `~/.local/state/claude-devbox-sync/claude-merges`.
 

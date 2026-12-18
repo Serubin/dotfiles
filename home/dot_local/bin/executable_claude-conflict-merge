@@ -25,6 +25,8 @@ TIMEOUT_S = 300
 STATE = os.path.expanduser("~/.local/state/claude-devbox-sync")
 LEDGER = os.path.join(STATE, "claude-merge-attempts")
 CACHE = os.path.join(STATE, "claude-merge-cache")
+# A first sync can put every memory file in conflict; past this many calls a run leaves the rest.
+MAX_CALLS_PER_RUN = 5
 LEDGER_KEEP = 1000
 
 SYSTEM = """You reconcile two copies of one file that diverged because the same Claude Code \
@@ -175,6 +177,13 @@ def main():
     local, remote = read_text(local_path), read_text(remote_path)
     key = hashlib.sha256("\0".join((rel, local, remote)).encode()).hexdigest()
     cached = os.path.join(CACHE, key)
+    counter = os.environ.get("CLAUDE_MERGE_RUN_COUNT")
+    calls = 0
+    if counter and os.path.exists(counter):
+        with open(counter) as f:
+            calls = int(f.read().strip() or 0)
+    if not os.path.exists(cached) and calls >= MAX_CALLS_PER_RUN:
+        fail("%d claude merges already ran this sync; leaving %s for the next" % (calls, rel))
     if not claim_attempt(key):
         # A merge that was paid for but never landed, e.g. the devbox dropped mid-swap.
         if not os.path.exists(cached):
@@ -185,6 +194,9 @@ def main():
         write_atomic(out_path, merged)
         print("reused the earlier claude merge of %s" % rel)
         return
+    if counter:
+        with open(counter, "w") as f:
+            f.write(str(calls + 1))
     try:
         merged, cost = ask_claude(rel, local, remote)
     except Unavailable as e:
