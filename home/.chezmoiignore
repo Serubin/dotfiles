@@ -106,6 +106,14 @@ Library/LaunchAgents/net.serubin.orca-keepalive.plist
 Library/LaunchAgents/net.serubin.sr-gc.plist
 {{ end }}
 
+# personal-mac: two-way sync of Claude session state with the personal-devbox, run by launchd.
+{{ if ne .class "personal-mac" }}
+.local/bin/claude-devbox-sync
+.local/bin/claude-transcript-merge
+.local/bin/claude-history-merge
+Library/LaunchAgents/net.serubin.claude-devbox-sync.plist
+{{ end }}
+
 # Only rendered from this machine's SSH signing key; elsewhere leave any hand-made file alone.
 {{ if not (includeTemplate "git-allowed-signers" .) }}
 .config/git/allowed_signers

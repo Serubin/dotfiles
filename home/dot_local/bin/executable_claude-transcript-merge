@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+"""Union-merge two diverged copies of a Claude transcript (.jsonl), or swap one in place.
+
+usage: claude-transcript-merge merge <a.jsonl> <b.jsonl> <out.jsonl>
+       claude-transcript-merge swap <target.jsonl> <expected-sha1> <new.jsonl>
+"""
+import hashlib
+import json
+import os
+import shutil
+import sys
+
+
+def keys(lines):
+    # ID-less records legitimately repeat, so the Nth copy of a line is its own key.
+    seen, out = {}, []
+    for line in lines:
+        try:
+            d = json.loads(line)
+        except ValueError:
+            d = None
+        if isinstance(d, dict) and d.get("uuid"):
+            out.append("uuid:" + d["uuid"])
+            continue
+        seen[line] = seen.get(line, 0) + 1
+        out.append("raw:%d:%s" % (seen[line], line))
+    return out
+
+
+def last_ts(lines):
+    for line in reversed(lines):
+        try:
+            ts = json.loads(line).get("timestamp")
+        except (ValueError, AttributeError):
+            continue
+        if ts:
+            return ts
+    return ""
+
+
+def read_lines(path):
+    with open(path) as f:
+        return [l.rstrip("\n") for l in f if l.strip()]
+
+
+def merge(a_path, b_path, out_path):
+    a, b = read_lines(a_path), read_lines(b_path)
+    ka, kb = keys(a), keys(b)
+    n = 0
+    while n < min(len(ka), len(kb)) and ka[n] == kb[n]:
+        n += 1
+    tails = sorted([(a[n:], ka[n:]), (b[n:], kb[n:])], key=lambda t: last_ts(t[0]))
+    seen, out = set(ka[:n]), list(a[:n])
+    for lines, ks in tails:
+        for line, k in zip(lines, ks):
+            if k not in seen:
+                seen.add(k)
+                out.append(line)
+    if not set(ka) <= seen or not set(kb) <= seen:
+        sys.exit("merge lost lines; refusing")
+    with open(out_path, "w") as f:
+        f.writelines(l + "\n" for l in out)
+    print("merged: shared %d, a+%d, b+%d, total %d" % (n, len(a) - n, len(b) - n, len(out)))
+
+
+def sha1(path):
+    h = hashlib.sha1()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def swap(target, expected, new):
+    # Compare-and-swap: a session that appended since the read wins, and the merge retries next run.
+    if sha1(target) != expected:
+        sys.exit("target changed since it was read; not replacing")
+    tmp = target + ".sync-tmp"
+    shutil.copyfile(new, tmp)
+    shutil.copymode(target, tmp)
+    if sha1(target) != expected:
+        os.unlink(tmp)
+        sys.exit("target changed since it was read; not replacing")
+    os.replace(tmp, target)
+    print("swapped", target)
+
+
+if __name__ == "__main__":
+    cmd = sys.argv[1] if len(sys.argv) > 1 else ""
+    if cmd == "merge" and len(sys.argv) == 5:
+        merge(*sys.argv[2:])
+    elif cmd == "swap" and len(sys.argv) == 5:
+        swap(*sys.argv[2:])
+    else:
+        sys.exit(__doc__)

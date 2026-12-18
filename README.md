@@ -121,6 +121,7 @@ Hand-maintained — keep in sync with the gating logic.
 | `/etc/zsh` startup-cost optimization (`apply-etc-zsh-perf.sh`) | — | — | — | — | ✅ |
 | `example-work-mac` script | — | — | — | ✅ | — |
 | `example-work-devbox` script | — | — | — | — | ✅ |
+| Claude session state synced with the devbox (launchd agent) | ✅ | — | — | — | — |
 | Orca kept running (launchd agent) | — | ✅ | — | — | — |
 | Never sleep + Spotlight off (`pmset`, `mdutil`) | — | ✅ | — | — | — |
 | Hourly `sr gc` (Overseer build-output gc) | — | ✅ | — | — | ✅ |
