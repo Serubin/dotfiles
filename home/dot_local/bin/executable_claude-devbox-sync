@@ -68,9 +68,9 @@ resolve_props() {
   local q mode mtime
   [ -f "$HOME/.claude/$1" ] || return 1
   mode=$(/usr/bin/stat -f %Lp "$HOME/.claude/$1") || return 1
-  mtime=$(/usr/bin/stat -f %Sm -t %Y%m%d%H%M.%S "$HOME/.claude/$1") || return 1
+  mtime=$(TZ=UTC0 /usr/bin/stat -f %Sm -t %Y%m%d%H%M.%S "$HOME/.claude/$1") || return 1
   q=$(printf '%q' ".claude/$1")
-  "$SSH" -n "$HOST" "[ -f $q ] && chmod $mode $q && touch -t $mtime $q"
+  "$SSH" -n "$HOST" "[ -f $q ] && chmod $mode $q && TZ=UTC0 touch -t $mtime $q"
 }
 
 # Keeps both inputs and Claude's output for 30 days, so a bad merge can be undone by hand.
@@ -84,6 +84,9 @@ claude_merge() {
 
 unresolved=""
 claude_merged=0
+# claude-conflict-merge counts its calls here, capping a run's paid merges; reset every run.
+export CLAUDE_MERGE_RUN_COUNT="$STATE/claude-merge-run-count"
+rm -f "$CLAUDE_MERGE_RUN_COUNT"
 # The list is read on fd 3 so nothing in the loop body can consume it through stdin.
 while IFS= read -r line <&3; do
   path=$(printf '%s\n' "$line" | sed -E 's/^ *skipped: (.*) \([^()]*\)$/\1/')
