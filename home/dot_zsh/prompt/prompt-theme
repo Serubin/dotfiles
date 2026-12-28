@@ -44,10 +44,11 @@ function pre_cmd() {
     # Term Title
     Title="$User $path_disp"
 
-    # Title and prompt for ssh connections
-    [[ "$SSH_CONNECTION" != '' ]] && Title="$User@$HostName $path_disp"
-
-    [[ "$SSH_CONNECTION" != '' ]] && pre_prompt_user="$BBlue$User@$HostName "
+    # Title and prompt for ssh connections and non-local machines (PROMPT_SHOW_HOST, from zz-env)
+    if [[ -n $SSH_CONNECTION || $PROMPT_SHOW_HOST == 1 ]]; then
+        Title="$User@$HostName $path_disp"
+        pre_prompt_user="$BBlue$User@$HostName "
+    fi
 
     # User for root
     [[ $UID -eq 0 ]] && pre_prompt_user="$BBlue$User "

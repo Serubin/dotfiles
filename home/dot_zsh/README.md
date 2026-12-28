@@ -163,7 +163,9 @@ prompt.
 
 #### `pre_cmd`
 
-Builds the pre-prompt line: optionally shows `user@host` for SSH sessions or root, then the current path (via `prompt_pwd`) in cyan, followed by git status. Also sets `Title` for the terminal window.
+Builds the pre-prompt line: optionally shows the host, then the current path (via `prompt_pwd`) in cyan, followed by git status. Also sets `Title` for the terminal window.
+
+`user@host` appears in both the prompt line and the title when `SSH_CONNECTION` is set, or when `PROMPT_SHOW_HOST` is `1`. `zz-env` renders `PROMPT_SHOW_HOST` at `chezmoi apply` time: `0` for the `personal-mac` and `work-mac` classes, `1` for every other class (`personal-devbox`, `work-devbox`, `personal-server` and custom classes), so shells opened by Orca or tmux on a non-local machine still show where they are. Override it in `~/.custom`. Root shows only the user, never the host. Existing machines pick this up after `chezmoi apply` and `exec zsh`. The check is a parameter test, so it adds no fork per prompt.
 
 #### `git_stat`
 
