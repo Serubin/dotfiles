@@ -39,6 +39,8 @@ FORCE = {
     "outputStyle": "Concise",
     "tui": "fullscreen",
     "skipAutoPermissionPrompt": True,
+    # Days. The transcript sync copies deletions, so the shortest period on any synced machine wins.
+    "cleanupPeriodDays": 180,
 }
 # Note: the `claude` shell wrapper (~/.zsh/function) passes
 # --dangerously-skip-permissions, which outranks this for interactive runs. This is
