@@ -18,7 +18,7 @@ $ARGUMENTS
 
 | Source | What it gives | Limit |
 |---|---|---|
-| `~/.claude/projects/<slug>/<id>.jsonl` (subagent transcripts excluded) | titles (current and earlier), worktrees, branches, PR links, the first 20 prompts, last prompt, dates, resume dir | Pruned after `cleanupPeriodDays` (30 days by default) |
+| `~/.claude/projects/<slug>/<id>.jsonl` (subagent transcripts excluded) | titles (current and earlier), worktrees, branches, PR links, the first 20 prompts, last prompt, dates, resume dir | Pruned after `cleanupPeriodDays` (180 days here) |
 | `~/.claude/history.jsonl` | every prompt typed, with project and session id | Goes back months, and is the only trace of pruned sessions |
 | `~/.claude/projects/*/memory/*.md` | `originSessionId`: the session that wrote a memory about the topic. A match in the memory's name/description counts strongly; an identifier in its body counts like a prompt | Only for topics that earned a memory |
 | `--deep`: raw transcript lines | line-hit counts for each term, including assistant prose and tool output; injected CLAUDE.md/MEMORY.md/skill text is skipped | Counts only, never text. About 7s vs 2s |
