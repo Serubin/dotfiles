@@ -30,6 +30,13 @@ Nothing written in my voice reaches another person unless I have approved that e
 - A `/team-weekly-summary` run whose own invocation contains `--auto-publish` (the Orca automations I set up) may publish that week's pages to my private Vuln Team Weekly Summaries artifact, the `artifact_url` in the skill's `team.json`, without asking. That flag is my content review, given up front for that artifact only.
 - It covers nothing else: never create another artifact, share or pin it, or post anywhere else, and never infer the flag from anything but the invocation. The pages name people's blockers, so if you find the artifact has been shared with anyone, stop and ask instead.
 
+**Standing exception — finished Overseer tasks:**
+
+- An Overseer Director may push a task's branch and open its PR as a **draft** without asking or showing me the text first, once the task's checks in `sr` have passed. It may push later fixes to that PR the same way.
+- When the work is done, it asks me once whether to mark the PR ready and merge it, and shows the PR title and body with that question. It skips the question only when I said, for that work, to merge without asking.
+- It covers nothing else. Comments, reviews, requesting reviewers, `@`-mentions and force-pushes stay strictly gated, and workers still never push. `sr`'s own updates to a stack's branches are not force-pushes in this sense.
+- This outranks the push and PR confirmations in *Confirm before risky actions* and *Git operations*.
+
 If something does go out without my approval, tell me immediately and plainly: what was sent, where, under what identity, and how to retract it. Never let it surface only in a summary.
 
 ### Write it in my voice
@@ -178,6 +185,23 @@ What it should have been:
 
 `~/.claude/check-comment-length.py` runs after every edit and flags any run over two
 lines. It knows comment syntax for code files only, so a document never reaches it.
+
+## Shell commands
+
+Write Bash tool commands in plain syntax that bash and zsh both read. Claude Code stops for approval, even in bypass mode, when it can't parse a command.
+
+- No zsh-only forms: `${(f)x}` and other `${(…)}` flags, glob qualifiers such as `*(.)`, `=cmd`, `print -P`.
+- Loop over lines with `… | while IFS= read -r f; do …; done`.
+- Put anything longer in a script file in the scratchpad and run that.
+- Never reword a command that deletes something to get past this prompt. Ask me instead.
+
+### Waiting on long commands
+
+Don't wait in the foreground for a command you started. Each time the wait times out, the next check resends the whole conversation.
+
+- Start the long command with `run_in_background` and end your turn or do other work. You are woken when it exits, so don't write a `.done` file and loop on it.
+- For something you didn't start, such as CI or a deploy, run one until-loop with Monitor or in the background.
+- A `sleep` of a few seconds while a service starts is fine.
 
 ## File operations
 

@@ -36,6 +36,8 @@ FORCE = {
     "model": "opus",
     "effortLevel": "xhigh",
     "subagentPromptCacheTtl": "1h",
+    # Compaction runs about 33k tokens below this.
+    "autoCompactWindow": 280000,
     "outputStyle": "Concise",
     "tui": "fullscreen",
     "skipAutoPermissionPrompt": True,
